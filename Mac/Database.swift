@@ -1,0 +1,137 @@
+import Foundation
+
+typealias Row = [String?]
+struct ResultSet {
+  var fields = [String]()
+  var rows = [Row]()
+  var error: String?
+  var bytes = 0
+
+  func diff(from old: ResultSet) throws -> ResultSet {
+    guard fields == old.fields, !fields.isEmpty, error == nil, old.error == nil else {
+      throw Failure("Use complete results with identical columns.")
+    }
+    func index(_ data: ResultSet) throws -> [String: Int] {
+      var map = [String: Int]()
+      for (i, row) in data.rows.enumerated() {
+        guard let key = row[0], map.updateValue(i, forKey: key) == nil else {
+          throw Failure("Select a unique, non-null key as the first column.")
+        }
+      }
+      return map
+    }
+    let previous = try index(old)
+    let current = try index(self)
+    var out = ResultSet(fields: ["Change"] + fields)
+    for row in rows {
+      if let i = previous[row[0]!] {
+        let before = old.rows[i]
+        if before != row {
+          out.rows.append(["Before"] + before)
+          out.rows.append(["After"] + row)
+        }
+      } else {
+        out.rows.append(["Added"] + row)
+      }
+    }
+    for row in old.rows where current[row[0]!] == nil { out.rows.append(["Removed"] + row) }
+    return out
+  }
+}
+struct Failure: LocalizedError {
+  let errorDescription: String?
+  init(_ message: String) { errorDescription = message }
+}
+struct Connection {
+  var host: String, port: String, database: String, user: String, password: String
+  var parameters: String {
+    let ssl =
+      ["localhost", "127.0.0.1", "::1"].contains(host) || host.hasPrefix("/")
+      ? "prefer" : "verify-full"
+    return [
+      "host": host, "port": port, "dbname": database, "user": user, "password": password,
+      "sslmode": ssl, "connect_timeout": "7", "client_encoding": "UTF8",
+      "application_name": "Sluice",
+    ]
+    .map { key, value in
+      let escaped = value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(
+        of: "'", with: "\\'")
+      return "\(key)='\(escaped)'"
+    }.joined(separator: " ")
+  }
+}
+final class Query {
+  private let lock = NSLock()
+  private var token: OpaquePointer?
+  private var stopped = false
+
+  func cancel() {
+    lock.lock()
+    stopped = true
+    if let token {
+      self.token = nil
+      DispatchQueue.global().async {
+        var message = [CChar](repeating: 0, count: 256)
+        PQcancel(token, &message, 256)
+        PQfreeCancel(token)
+      }
+    }
+    lock.unlock()
+  }
+
+  func run(_ config: Connection, _ sql: String, progress: (Int) -> Void = { _ in }) -> ResultSet {
+    var data = ResultSet()
+    guard let db = PQconnectdb(config.parameters) else {
+      return ResultSet(error: "Connection failed")
+    }
+    defer {
+      lock.lock()
+      if let token { PQfreeCancel(token) }
+      token = nil
+      lock.unlock()
+      PQfinish(db)
+    }
+    func failed() -> ResultSet { ResultSet(error: String(cString: PQerrorMessage(db))) }
+    guard PQstatus(db) == CONNECTION_OK else { return failed() }
+    guard let start = PQexec(db, "BEGIN READ ONLY; SET LOCAL statement_timeout = '60s'") else {
+      return failed()
+    }
+    defer { PQclear(start) }
+    guard PQresultStatus(start) == PGRES_COMMAND_OK else { return failed() }
+    lock.lock()
+    token = PQgetCancel(db)
+    let skip = stopped
+    lock.unlock()
+    if skip { return ResultSet(error: "Cancelled") }
+    guard PQsendQueryParams(db, sql, 0, nil, nil, nil, nil, 0) == 1, PQsetSingleRowMode(db) == 1
+    else { return failed() }
+    while let result = PQgetResult(db) {
+      defer { PQclear(result) }
+      let status = PQresultStatus(result)
+      guard status == PGRES_SINGLE_TUPLE || status == PGRES_TUPLES_OK else {
+        let text = String(cString: PQresultErrorMessage(result))
+        return ResultSet(error: text.isEmpty ? "Run one query returning rows." : text)
+      }
+      let columns = 0..<PQnfields(result)
+      if data.fields.isEmpty { data.fields = columns.map { String(cString: PQfname(result, $0)) } }
+      if status == PGRES_TUPLES_OK { continue }
+      if data.rows.count % 1024 == 0 {
+        lock.lock()
+        let cancelled = stopped
+        lock.unlock()
+        if cancelled { return ResultSet(error: "Cancelled") }
+        progress(data.rows.count)
+      }
+      data.bytes += 64 + columns.reduce(0) { $0 + 32 + Int(PQgetlength(result, 0, $1)) }
+      if data.bytes > 96 * 1024 * 1024 || data.rows.count >= 250000 {
+        data.error = "Partial result · limit reached. Narrow the query to compare."
+        return data
+      }
+      data.rows.append(
+        columns.map {
+          PQgetisnull(result, 0, $0) == 1 ? nil : String(cString: PQgetvalue(result, 0, $0))
+        })
+    }
+    return data
+  }
+}
