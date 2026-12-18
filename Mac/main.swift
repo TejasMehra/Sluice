@@ -34,6 +34,11 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   var visible = ResultSet()
   var showingDiff = false
   var source = ""
+  var endpoint = [String]()
+  var catalog = false
+  var context = ""
+  let work = OperationQueue()
+  var lastSQL = ""
   var generation = 0
   var config: Connection {
     Connection(
@@ -168,6 +173,9 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       b.font = .systemFont(ofSize: 13, weight: .medium)
     }
     line(tools)
+    work.maxConcurrentOperationCount = 1
+    table.target = self
+    table.doubleAction = #selector(openTable)
     table.delegate = self
     table.dataSource = self
     table.usesAlternatingRowBackgroundColors = true
@@ -216,15 +224,34 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       layout.addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: match.range)
     }
   }
+  @objc func openTable() {
+    guard task == nil, catalog, visible.rows.indices.contains(table.clickedRow) else { return }
+    guard activeEndpoint == endpoint else {
+      report("Connection changed. Refresh Tables first.")
+      return
+    }
+    let row = visible.rows[table.clickedRow]
+    guard row.count == 3, let schema = row[0], let name = row[1] else { return }
+    func quote(_ s: String) -> String {
+      "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+    }
+    runSQL(
+      "SELECT * FROM \(quote(schema)).\(quote(name)) LIMIT 500",
+      label: "\(schema).\(name) · first 500")
+  }
+  var activeEndpoint: [String] {
+    [host.stringValue, port.stringValue, user.stringValue, db.stringValue]
+  }
   @objc func tables() {
     guard task == nil else { return }
     runSQL(
-      "SELECT table_schema, table_name, table_type FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY 1,2;"
+      "SELECT table_schema, table_name, table_type FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY 1,2;",
+      label: "Tables · double-click to browse", isCatalog: true
     )
   }
   @objc func retry() {
     guard task == nil else { return }
-    runSQL(retrySQL)
+    runSQL(retrySQL, label: "Simulated retry")
   }
   func report(_ message: String) {
     status.stringValue = message
@@ -241,13 +268,22 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       selection.length > 0 ? (editor.string as NSString).substring(with: selection) : editor.string
     runSQL(sql)
   }
-  func runSQL(_ sql: String) {
+  func runSQL(_ sql: String, label: String = "", isCatalog: Bool = false) {
+    guard !activeEndpoint.contains(""), !sql.utf8.contains(0) else {
+      report("Check connection fields and SQL.")
+      return
+    }
+    catalog = isCatalog
+    context = label
+    lastSQL = sql
+    work.cancelAllOperations()
     let query = Query()
     task = query
     filter.isEnabled = false
     generation += 1
     let connection = config
-    if identity != source {
+    if endpoint != activeEndpoint {
+      endpoint = activeEndpoint
       snapshot = nil
       pin.title = "Pin result"
     }
@@ -296,12 +332,14 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     refresh()
   }
   @objc func toggleDiff() {
+    catalog = false
     showingDiff.toggle()
     compare.title = showingDiff ? "All rows" : "Compare"
     refresh()
   }
   @objc func refresh() {
     generation += 1
+    work.cancelAllOperations()
     let version = generation
     let data = result
     let old = snapshot
@@ -312,7 +350,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       return
     }
     report("Working…")
-    DispatchQueue.global(qos: .userInitiated).async {
+    work.addOperation {
       let output: ResultSet
       do {
         var rows = diff && old != nil ? try data.diff(from: old!) : data
@@ -341,8 +379,11 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     }
     table.reloadData()
     inspector.string = data.error ?? "Select a row to inspect its values."
-    report(
-      data.error ?? "\(data.rows.count.formatted()) rows    ·    \(demo ? "Local demo" : source)")
+    var info = [context, "\(data.rows.count.formatted()) rows", demo ? "Local demo" : source]
+    if showingDiff { info[0] = "Comparison · before and after shown separately" }
+    if snapshot != nil { info.append("Pinned") }
+    report(data.error ?? info.filter { !$0.isEmpty }.joined(separator: "    ·    "))
+    status.toolTip = data.error ?? lastSQL
   }
   func numberOfRows(in tableView: NSTableView) -> Int { visible.rows.count }
   func tableView(_ tv: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
@@ -406,10 +447,15 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     report("Copied \(table.selectedRowIndexes.count) rows")
   }
   @objc func exportCSV() {
+    guard task == nil, !visible.fields.isEmpty else {
+      report("Wait for a result before exporting.")
+      return
+    }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = "results.csv"
+    let exportData = visible
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    let data = visible
+    let data = exportData
     DispatchQueue.global().async {
       do {
         func line(_ row: Row) -> String {
