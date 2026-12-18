@@ -1,5 +1,9 @@
 import Foundation
 
+func identical(_ a: String?, _ b: String?) -> Bool {
+  if let a, let b { return a.utf8.elementsEqual(b.utf8) }
+  return a == nil && b == nil
+}
 typealias Row = [String?]
 struct ResultSet {
   var fields = [String]()
@@ -26,7 +30,7 @@ struct ResultSet {
     for row in rows {
       if let i = previous[row[0]!] {
         let before = old.rows[i]
-        if before != row {
+        if !before.elementsEqual(row, by: identical) {
           out.rows.append(["Before"] + before)
           out.rows.append(["After"] + row)
         }
@@ -79,7 +83,10 @@ final class Query {
     lock.unlock()
   }
 
-  func run(_ config: Connection, _ sql: String, progress: (Int) -> Void = { _ in }) -> ResultSet {
+  func run(
+    _ config: Connection, _ sql: String, preview: (ResultSet) -> Void = { _ in },
+    progress: (Int) -> Void = { _ in }
+  ) -> ResultSet {
     var data = ResultSet()
     guard let db = PQconnectdb(config.parameters) else {
       return ResultSet(error: "Connection failed")
@@ -114,8 +121,9 @@ final class Query {
       }
       let columns = 0..<PQnfields(result)
       if data.fields.isEmpty { data.fields = columns.map { String(cString: PQfname(result, $0)) } }
-      if status == PGRES_TUPLES_OK { continue }
-      if data.rows.count % 1024 == 0 {
+      if status == PGRES_TUPLES_OK { return data }
+      if data.rows.count == 100 { preview(data) }
+      if data.rows.count % 4096 == 0 {
         lock.lock()
         let cancelled = stopped
         lock.unlock()
@@ -123,7 +131,7 @@ final class Query {
         progress(data.rows.count)
       }
       data.bytes += 64 + columns.reduce(0) { $0 + 32 + Int(PQgetlength(result, 0, $1)) }
-      if data.bytes > 96 * 1024 * 1024 || data.rows.count >= 250000 {
+      if data.bytes > 192 * 1024 * 1024 || data.rows.count >= 1_000_000 {
         data.error = "Partial result · limit reached. Narrow the query to compare."
         return data
       }
@@ -132,6 +140,6 @@ final class Query {
           PQgetisnull(result, 0, $0) == 1 ? nil : String(cString: PQgetvalue(result, 0, $0))
         })
     }
-    return data
+    return ResultSet(error: "Incomplete query response")
   }
 }

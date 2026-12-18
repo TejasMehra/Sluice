@@ -9,7 +9,9 @@ let retrySQL = """
   FROM deliveries ORDER BY id;
   """
 
-final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate {
+final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTableViewDataSource,
+  NSTableViewDelegate
+{
   let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 1160, height: 760),
     styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -68,6 +70,11 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
     root.spacing = 12
     root.edgeInsets = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
     window.contentView = root
+    root.wantsLayer = true
+    root.layer?.backgroundColor = NSColor(red: 0.055, green: 0.084, blue: 0.129, alpha: 1).cgColor
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.backgroundColor = NSColor(red: 0.055, green: 0.084, blue: 0.129, alpha: 1)
+    window.titlebarAppearsTransparent = true
     func add(_ v: NSView) {
       root.addArrangedSubview(v)
       v.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -36).isActive = true
@@ -94,7 +101,19 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
       field.setContentHuggingPriority(.defaultLow, for: .horizontal)
       connections += [NSTextField(labelWithString: label), field]
     }
-    line(connections)
+    if demo {
+      let title = NSTextField(labelWithString: "Sluice    /    Webhook deliveries")
+      title.font = .systemFont(ofSize: 18, weight: .semibold)
+      let icon = NSImageView(image: NSApp.applicationIconImage)
+      icon.widthAnchor.constraint(equalToConstant: 32).isActive = true
+      icon.heightAnchor.constraint(equalToConstant: 32).isActive = true
+      line([
+        icon, title, NSView(), NSTextField(labelWithString: "Local demo    /    PostgreSQL 17"),
+        badge,
+      ])
+    } else {
+      line(connections)
+    }
     func pane(_ view: NSView) -> NSScrollView {
       let s = NSScrollView()
       s.hasVerticalScroller = true
@@ -118,9 +137,14 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
     }
     editor.string = demo ? sample : "SELECT current_database(), current_user, version();"
     let sql = pane(editor)
+    editor.delegate = self
+    highlight()
     sql.heightAnchor.constraint(equalToConstant: 142).isActive = true
     add(sql)
     for b in [run, pin, compare] { b.target = self }
+    pin.toolTip =
+      "Keep the entire query result in memory. Choose a unique first column for comparison."
+    compare.toolTip = "Compare by first column against the pinned result."
     run.keyEquivalent = "\r"
     run.keyEquivalentModifierMask = .command
     run.bezelColor = .systemTeal
@@ -133,11 +157,17 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
     filter.widthAnchor.constraint(equalToConstant: 190).isActive = true
     var buttons: [NSView] = [run, pin, compare, button("Tables", #selector(tables))]
     if demo { buttons += [button("Simulate retry", #selector(retry))] }
-    line(
+    let tools =
       buttons + [
         NSView(), filter, button("Copy rows", #selector(copyRows)),
         button("CSV…", #selector(exportCSV)),
-      ])
+      ]
+    for case let b as NSButton in tools {
+      b.bezelStyle = .accessoryBarAction
+      b.contentTintColor = b === run ? .systemTeal : .white
+      b.font = .systemFont(ofSize: 13, weight: .medium)
+    }
+    line(tools)
     table.delegate = self
     table.dataSource = self
     table.usesAlternatingRowBackgroundColors = true
@@ -168,14 +198,33 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
     }
   }
 
+  func textDidChange(_ notification: Notification) { highlight() }
+  func highlight() {
+    guard let layout = editor.layoutManager else { return }
+    let range = NSRange(location: 0, length: (editor.string as NSString).length)
+    layout.removeTemporaryAttribute(.foregroundColor, forCharacterRange: range)
+    guard range.length < 50000 else { return }
+    let regex = try! NSRegularExpression(
+      pattern:
+        #"(?i)--[^\n]*|'(?:''|[^'])*'|\b(select|from|where|and|or|join|inner|outer|left|right|on|as|order|by|asc|desc|limit|group|having|case|when|then|else|end|with|distinct|offset|null|is|not|true|false|union|all)\b"#
+    )
+    for match in regex.matches(in: editor.string, range: range) {
+      let text = (editor.string as NSString).substring(with: match.range)
+      let color: NSColor =
+        text.hasPrefix("--")
+        ? .secondaryLabelColor : text.hasPrefix("'") ? .systemOrange : .systemMint
+      layout.addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: match.range)
+    }
+  }
   @objc func tables() {
-    editor.string =
+    guard task == nil else { return }
+    runSQL(
       "SELECT table_schema, table_name, table_type FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') ORDER BY 1,2;"
-    execute()
+    )
   }
   @objc func retry() {
-    editor.string = retrySQL
-    execute()
+    guard task == nil else { return }
+    runSQL(retrySQL)
   }
   func report(_ message: String) {
     status.stringValue = message
@@ -190,8 +239,12 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
     let selection = editor.selectedRange()
     let sql =
       selection.length > 0 ? (editor.string as NSString).substring(with: selection) : editor.string
+    runSQL(sql)
+  }
+  func runSQL(_ sql: String) {
     let query = Query()
     task = query
+    filter.isEnabled = false
     generation += 1
     let connection = config
     if identity != source {
@@ -210,11 +263,20 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
     report("Connecting…")
     let start = Date()
     DispatchQueue.global(qos: .userInitiated).async {
-      let data = query.run(connection, sql) { count in
+      let data = query.run(
+        connection, sql,
+        preview: { batch in
+          DispatchQueue.main.async {
+            self.display(batch)
+            self.report("First 100 rows · loading…")
+          }
+        }
+      ) { count in
         DispatchQueue.main.async { self.report("Loading \(count.formatted()) rows…") }
       }
       DispatchQueue.main.async {
         self.task = nil
+        self.filter.isEnabled = true
         self.run.title = "Run   ⌘↩"
         self.result = data
         self.pin.isEnabled = self.snapshot != nil || data.error == nil
@@ -266,19 +328,21 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
   }
   func display(_ data: ResultSet) {
     table.deselectAll(nil)
-    if data.fields != visible.fields {
+    let changed = data.fields != visible.fields
+    visible = data
+    if changed {
       for c in table.tableColumns { table.removeTableColumn(c) }
       for (i, title) in data.fields.enumerated() {
         let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(i)))
         c.title = title
-        c.width = title == "id" ? 80 : title == "payload" ? 360 : 155
+        c.width = title == "id" ? 70 : title == "payload" ? 330 : 132
         table.addTableColumn(c)
       }
     }
-    visible = data
     table.reloadData()
     inspector.string = data.error ?? "Select a row to inspect its values."
-    report(data.error ?? "\(data.rows.count.formatted()) rows    ·    \(source)")
+    report(
+      data.error ?? "\(data.rows.count.formatted()) rows    ·    \(demo ? "Local demo" : source)")
   }
   func numberOfRows(in tableView: NSTableView) -> Int { visible.rows.count }
   func tableView(_ tv: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
@@ -297,6 +361,11 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
     if showingDiff && i == 0 {
       cell.textColor = ["After", "Added"].contains(value ?? "") ? .systemGreen : .systemOrange
     }
+    if visible.fields[i] == "status" {
+      cell.textColor =
+        ["failed": NSColor.systemRed, "pending": .systemOrange, "delivered": .systemMint][
+          value ?? ""] ?? .labelColor
+    }
     return cell
   }
   func tableViewSelectionDidChange(_ notification: Notification) {
@@ -313,6 +382,15 @@ final class Workspace: NSObject, NSApplicationDelegate, NSTableViewDataSource, N
       }
       return field + "\n" + text
     }.joined(separator: "\n\n")
+    inspector.textColor = .labelColor
+    inspector.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+    for name in visible.fields {
+      let range = (inspector.string as NSString).range(of: name + "\n")
+      if range.location != NSNotFound {
+        inspector.textStorage?.addAttribute(
+          .foregroundColor, value: NSColor.systemTeal, range: range)
+      }
+    }
     inspector.scrollToBeginningOfDocument(nil)
   }
   @objc func copyRows() {

@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 app=build/Sluice.app/Contents/MacOS/Sluice
 test -x "$app" || bash build.sh
 export PATH="$(brew --prefix postgresql@17)/bin:$PATH"
+unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGSSLMODE PGPASSWORD PGTARGETSESSIONATTRS PGREQUIREAUTH
 dir=$(mktemp -d /tmp/sluice.XXXXXX)
 initdb -D "$dir/data" -A trust -E UTF8 --locale=C >/dev/null
 pg_ctl -D "$dir/data" -l "$dir/log" -o "-k $dir -c listen_addresses=''" -w start

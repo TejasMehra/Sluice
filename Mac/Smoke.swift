@@ -41,8 +41,29 @@ extension Workspace {
         precondition(self.result.error != nil)
         self.editor.string = "SELECT 1; SELECT 2"
         self.execute()
-      default:
+      case 7:
         precondition(self.result.error != nil)
+        self.editor.string = "SELECT i AS id FROM generate_series(1,1000000) i"
+        self.execute()
+      case 8:
+        precondition(self.result.rows.count == 1_000_000 && self.result.error == nil)
+        self.table.scrollRowToVisible(749999)
+        self.table.selectRowIndexes([749999], byExtendingSelection: false)
+        precondition(self.inspector.string.contains("750000"))
+        self.editor.string = "SELECT i AS id FROM generate_series(1,1000001) i"
+        self.execute()
+      default:
+        precondition(
+          self.result.rows.count == 1_000_000 && self.result.error != nil && !self.compare.isEnabled
+        )
+        let baseline = ResultSet(fields: ["id", "val"], rows: [["1", nil], ["2", "gone"]])
+        let current = ResultSet(fields: ["id", "val"], rows: [["3", "added"], ["1", ""]])
+        let changes = try! current.diff(from: baseline)
+        precondition(changes.rows.map { $0[0] } == ["Added", "Before", "After", "Removed"])
+        for key in ["1", nil] {
+          let invalid = ResultSet(fields: baseline.fields, rows: [["1", nil], [key, nil]])
+          precondition((try? invalid.diff(from: baseline)) == nil)
+        }
         print("Demo checks passed")
         NSApp.terminate(nil)
         return
