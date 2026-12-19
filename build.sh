@@ -3,7 +3,8 @@ set -eu
 cd "$(dirname "$0")"
 pg="$(brew --prefix postgresql@17)"
 mkdir -p build/Sluice.app/Contents/{MacOS,Resources}
-swiftc -O -import-objc-header "$pg/include/postgresql/libpq-fe.h" -I "$pg/include" -L "$pg/lib/postgresql" -lpq Mac/*.swift -o build/Sluice.app/Contents/MacOS/Sluice
+cargo build --release --lib
+swiftc -O -import-objc-header Mac/Bridge.h target/release/libsluice.a -I "$pg/include" -L "$pg/lib/postgresql" -lpq Mac/*.swift -o build/Sluice.app/Contents/MacOS/Sluice
 contents=build/Sluice.app/Contents
 cat > "$contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -13,7 +14,7 @@ cat > "$contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.tejasmehra.Sluice</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Sluice</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleShortVersionString</key><string>0.2.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

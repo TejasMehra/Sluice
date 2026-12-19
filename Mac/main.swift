@@ -304,7 +304,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         preview: { batch in
           DispatchQueue.main.async {
             self.display(batch)
-            self.report("First 100 rows · loading…")
+
           }
         }
       ) { count in
@@ -355,8 +355,9 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       do {
         var rows = diff && old != nil ? try data.diff(from: old!) : data
         if !search.isEmpty {
-          rows.rows = rows.rows.filter {
-            $0.contains { ($0 ?? "NULL").localizedCaseInsensitiveContains(search) }
+          let source = rows.rows
+          rows.rows.selection = source.indices.filter { index in
+            source[index].contains { ($0 ?? "NULL").localizedCaseInsensitiveContains(search) }
           }
         }
         output = rows
@@ -396,7 +397,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     cell.identifier = id
     cell.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
     cell.lineBreakMode = .byTruncatingTail
-    let value = visible.rows[row][i]
+    let value = visible.rows.value(row, i)
     cell.stringValue = value ?? "NULL"
     cell.textColor = value == nil ? .secondaryLabelColor : .labelColor
     if showingDiff && i == 0 {

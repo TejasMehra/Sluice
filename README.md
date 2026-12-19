@@ -6,7 +6,7 @@
 
 ## Try it with 10,000 webhook deliveries
 
-Requires macOS, Apple Command Line Tools and [Homebrew](https://brew.sh). This developer preview builds locally and links to Homebrew's libpq.
+Requires macOS, Apple Command Line Tools, Rust 1.85+ with Cargo and [Homebrew](https://brew.sh). This developer preview builds locally and links to Homebrew's libpq.
 
 ```sh
 brew install postgresql@17
@@ -37,10 +37,10 @@ Each run opens a fresh connection and starts a read-only transaction with a 60-s
 
 Put a unique, non-null key first and keep the column names in the same order. Pinning captures the whole completed result, including rows hidden by search. Comparison uses PostgreSQL's text output. A row marked **Removed** has left the query result, which can happen when a filter stops matching.
 
-The grid shows an early preview and then the completed result. Fetching stops at one million rows or an estimated 192 MiB per result, whichever comes first. Actual process memory can be higher. Partial results are labelled and cannot be compared. CSV exports include the current filter. Treat untrusted CSV values as potentially executable formulas in spreadsheet software.
+The grid receives immutable Rust pages as rows arrive. Fetching stops at one million rows or 192 MiB of packed data per result, whichever comes first. Actual process memory can be higher. Partial results are labelled and cannot be compared. CSV exports include the current filter. Treat untrusted CSV values as potentially executable formulas in spreadsheet software.
 
 ## Verify the build
 
-Run `bash build.sh && bash demo.sh --check` from a Mac desktop. The test opens the app, inspects JSON, compares deliveries, cancels a slow query, checks write rejection and navigates to row 750,000 in a million-row result. It also checks the over-limit case. The separate Rust experiment in `src/` tests ordered stream comparison with `cargo test`. The desktop app uses Swift, AppKit and libpq.
+Run `bash build.sh && bash demo.sh --check` from a Mac desktop. The test opens the app, inspects JSON, compares deliveries, cancels a slow query, checks write rejection and navigates to row 750,000 in a million-row result. It also checks the over-limit case. Run `cargo test` for the Rust page store and ordered comparison experiment. The desktop app uses AppKit, Rust and libpq.
 
 [Report a problem or share a workflow](https://github.com/TejasMehra/Sluice/issues). Include your macOS and Postgres versions and a small example using invented data. Please leave out credentials and customer information.

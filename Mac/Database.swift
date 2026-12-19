@@ -7,7 +7,7 @@ func identical(_ a: String?, _ b: String?) -> Bool {
 typealias Row = [String?]
 struct ResultSet {
   var fields = [String]()
-  var rows = [Row]()
+  var rows: Rows = []
   var error: String?
   var bytes = 0
 
@@ -114,35 +114,44 @@ final class Query {
     let skip = stopped
     lock.unlock()
     if skip { return ResultSet(error: "Cancelled") }
-    guard PQsendQueryParams(db, sql, 0, nil, nil, nil, nil, 0) == 1, PQsetSingleRowMode(db) == 1
+    guard PQsendQueryParams(db, sql, 0, nil, nil, nil, nil, 0) == 1,
+      PQsetChunkedRowsMode(db, 2048) == 1
     else { return failed() }
+    var nextPreview = 0.0
     while let result = PQgetResult(db) {
       defer { PQclear(result) }
       let status = PQresultStatus(result)
-      guard status == PGRES_SINGLE_TUPLE || status == PGRES_TUPLES_OK else {
+      guard status == PGRES_TUPLES_CHUNK || status == PGRES_TUPLES_OK else {
         let text = String(cString: PQresultErrorMessage(result))
         return ResultSet(error: text.isEmpty ? "Run one query returning rows." : text)
       }
       let columns = 0..<PQnfields(result)
       if data.fields.isEmpty { data.fields = columns.map { String(cString: PQfname(result, $0)) } }
       if status == PGRES_TUPLES_OK { return data }
-      if data.rows.count == 100 { preview(data) }
-      if data.rows.count % 4096 == 0 {
-        lock.lock()
-        let cancelled = stopped
-        lock.unlock()
-        if cancelled { return ResultSet(error: "Cancelled") }
-        progress(data.rows.count)
-      }
-      data.bytes += 64 + columns.reduce(0) { $0 + 32 + Int(PQgetlength(result, 0, $1)) }
-      if data.bytes > 192 * 1024 * 1024 || data.rows.count >= 1_000_000 {
+      lock.lock()
+      let cancelled = stopped
+      lock.unlock()
+      if cancelled { return ResultSet(error: "Cancelled") }
+      var used = 0
+      var count = 0
+      let first = data.rows.count
+      guard
+        let handle = sl_pack(
+          result, 192 * 1024 * 1024 - data.bytes, 1_000_000 - first, &used, &count)
+      else { return ResultSet(error: "Unable to pack results") }
+      data.rows.pages.append(PackedPage(handle, start: first, columns: columns.count))
+      data.rows.loaded += count
+      data.bytes += used
+      if count < Int(PQntuples(result)) {
         data.error = "Partial result · limit reached. Narrow the query to compare."
         return data
       }
-      data.rows.append(
-        columns.map {
-          PQgetisnull(result, 0, $0) == 1 ? nil : String(cString: PQgetvalue(result, 0, $0))
-        })
+      let now = ProcessInfo.processInfo.systemUptime
+      if now >= nextPreview {
+        preview(data)
+        progress(data.rows.count)
+        nextPreview = now + 0.12
+      }
     }
     return ResultSet(error: "Incomplete query response")
   }
