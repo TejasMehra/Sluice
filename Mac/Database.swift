@@ -12,38 +12,7 @@ struct ResultSet {
   var bytes = 0
 
   func diff(from old: ResultSet) throws -> ResultSet {
-    guard fields.elementsEqual(old.fields, by: identical), !fields.isEmpty, error == nil,
-      old.error == nil
-    else {
-      throw Failure("Use complete results with identical columns.")
-    }
-    func index(_ data: ResultSet) throws -> [Data: Int] {
-      var map = [Data: Int]()
-      for (i, row) in data.rows.enumerated() {
-        guard let key = row[0], map.updateValue(i, forKey: Data(key.utf8)) == nil else {
-          throw Failure("Select a unique, non-null key as the first column.")
-        }
-      }
-      return map
-    }
-    let previous = try index(old)
-    let current = try index(self)
-    var out = ResultSet(fields: ["Change"] + fields)
-    for row in rows {
-      if let i = previous[Data(row[0]!.utf8)] {
-        let before = old.rows[i]
-        if !before.elementsEqual(row, by: identical) {
-          out.rows.append(["Before"] + before)
-          out.rows.append(["After"] + row)
-        }
-      } else {
-        out.rows.append(["Added"] + row)
-      }
-    }
-    for row in old.rows where current[Data(row[0]!.utf8)] == nil {
-      out.rows.append(["Removed"] + row)
-    }
-    return out
+    try Changes(old,self).view()
   }
 }
 struct Failure: LocalizedError {

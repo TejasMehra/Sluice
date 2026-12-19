@@ -25,8 +25,8 @@ extension Workspace {
       case 2:
         self.toggleDiff()
       case 3:
-        precondition(self.visible.rows.count == 2856)
-        self.filter.stringValue = "failed"
+        precondition(self.visible.rows.count == 1428)
+        self.filter.stringValue = "delivered"
         self.refresh()
       case 4:
         precondition(self.visible.rows.count == 1428)
@@ -61,7 +61,7 @@ extension Workspace {
         let baseline = ResultSet(fields: ["id", "val"], rows: [["1", nil], ["2", "gone"]])
         let current = ResultSet(fields: ["id", "val"], rows: [["3", "added"], ["1", ""]])
         let changes = try! current.diff(from: baseline)
-        precondition(changes.rows.map { $0[0] } == ["Added", "Before", "After", "Removed"])
+        precondition(changes.rows.map { $0[0] } == ["Added", "Changed", "Removed"])
         for key in ["1", nil] {
           let invalid = ResultSet(fields: baseline.fields, rows: [["1", nil], [key, nil]])
           precondition((try? invalid.diff(from: baseline)) == nil)

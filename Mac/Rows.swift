@@ -24,10 +24,11 @@ struct Rows: RandomAccessCollection, ExpressibleByArrayLiteral {
   var pages = [PackedPage]()
   var loaded = 0
   var materialized = [Row]()
+  var changes:Changes?
   var selection: [Int]?
   init(arrayLiteral elements: Row...) { materialized = elements }
   var startIndex: Int { 0 }
-  var endIndex: Int { selection?.count ?? (pages.isEmpty ? materialized.count : loaded) }
+  var endIndex: Int { selection?.count ?? changes?.pairs.count ?? (pages.isEmpty ? materialized.count : loaded) }
   mutating func append(_ row: Row) { materialized.append(row) }
   private func page(_ row: Int) -> PackedPage {
     var low = 0
@@ -40,10 +41,12 @@ struct Rows: RandomAccessCollection, ExpressibleByArrayLiteral {
   }
   func value(_ index: Int, _ col: Int) -> String? {
     let row = selection?[index] ?? index
+    if let changes{return changes.value(row,col)}
     return pages.isEmpty ? materialized[row][col] : page(row).value(row, col)
   }
   subscript(_ index: Int) -> Row {
     let row = selection?[index] ?? index
+    if let changes{return (0...changes.fields.count).map{changes.value(row,$0)}}
     if pages.isEmpty { return materialized[row] }
     let p = page(row)
     return (0..<p.columns).map { p.value(row, $0) }
@@ -76,7 +79,7 @@ extension Rows {
           || self[index].contains(where: { ($0 ?? "NULL").localizedCaseInsensitiveContains(search) }
           )
         {
-          indices.append(index)
+          indices.append(selection?[index] ?? index)
         }
       }
     }
