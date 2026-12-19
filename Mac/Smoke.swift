@@ -160,3 +160,19 @@ extension Workspace {
     }
   }
 }
+
+extension Workspace {
+  func checkWelcome(_ attempt: Int = 0) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+      precondition(attempt < 45)
+      guard self.task == nil, self.visible.rows.changes != nil else {
+        self.checkWelcome(attempt + 1)
+        return
+      }
+      precondition(self.visible.rows.count == 1143 && self.editor.string == retrySQL)
+      precondition(self.flows.contains { $0.0.title == "Still failed" && $0.1 == 285 })
+      print("First-launch demo passed")
+      NSApp.terminate(nil)
+    }
+  }
+}

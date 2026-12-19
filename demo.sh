@@ -33,5 +33,6 @@ GRANT SELECT ON deliveries TO explorer;
 SQL
 PGUSER=explorer SluiceDemo=1 "$app" "$@"
 if [[ "${archive:-}" == 1 ]]; then
+  PGUSER=explorer SluiceDemo=1 "$app" --check-welcome
   PGUSER=explorer SluiceDemo=0 SluiceTestClient=1 "$app" --check-client
 fi

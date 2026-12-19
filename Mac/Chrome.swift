@@ -37,28 +37,3 @@ final class Heading: NSTableHeaderCell {
       ])
   }
 }
-
-// Use AppKit's actual line fragments, including wrapped SQL and scrolling.
-final class SQLView: NSTextView {
-  override func draw(_ dirtyRect: NSRect) {
-    super.draw(dirtyRect)
-    guard let layout = layoutManager, let container = textContainer else { return }
-    let text = string as NSString
-    guard text.length > 0, text.length < 50000 else { return }
-    let origin = textContainerOrigin
-    let glyphs = layout.glyphRange(
-      forBoundingRect: dirtyRect.offsetBy(dx: -origin.x, dy: -origin.y), in: container)
-    layout.enumerateLineFragments(forGlyphRange: glyphs) { rect, _, _, range, _ in
-      let start = layout.characterIndexForGlyph(at: range.location)
-      guard start == 0 || text.character(at: start - 1) == 10 else { return }
-      let line = 1 + text.substring(to: start).utf8.filter { $0 == 10 }.count
-      let number = String(line) as NSString
-      number.draw(
-        at: NSPoint(x: 8, y: rect.minY + origin.y + 1),
-        withAttributes: [
-          .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular),
-          .foregroundColor: NSColor.secondaryLabelColor,
-        ])
-    }
-  }
-}

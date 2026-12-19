@@ -31,7 +31,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   var match: Match?
   let inspectorPane = NSStackView()
   let table = ResultTable()
-  let editor = SQLView()
+  let editor = NSTextView()
   let inspector = NSTextView()
   let status = NSTextField(labelWithString: "Ready")
   let host = NSTextField(string: env["PGHOST"] ?? "localhost")
@@ -193,7 +193,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         t.insertionPointColor = flame
         t.isRichText = false
         t.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
-        t.textContainerInset = NSSize(width: t === editor ? 38 : 12, height: 12)
+        t.textContainerInset = NSSize(width: 12, height: 12)
         t.isAutomaticQuoteSubstitutionEnabled = false
         t.isAutomaticDashSubstitutionEnabled = false
         t.isAutomaticTextReplacementEnabled = false
@@ -336,6 +336,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     if demo {
       execute()
       if CommandLine.arguments.contains("--check") { checkDemo() }
+      if CommandLine.arguments.contains("--check-welcome") { checkWelcome() }
     }
   }
 
@@ -600,6 +601,8 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         c.width =
           title == "id"
           ? 62 : title == "payload" ? 330 : title == "status" && showingDiff ? 180 : 112
+        if title == "version" { c.width = 415 }
+        c.width = max(c.width, min(210, CGFloat(title.count) * 8 + 24))
         table.addTableColumn(c)
       }
     }
@@ -608,6 +611,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     renderProfile()
     inspector.string = data.error ?? "Select a row to inspect its values."
     var info = [context, "\(data.rows.count.formatted()) rows", demo ? "Local demo" : source]
+    if data.rows.count == 1 { info[1] = "1 row" }
     if showingDiff {
       info[0] = activeFlow?.title ?? kind?.title ?? "Changed, added and removed"
       if data.rows.count > 0 { table.selectRowIndexes([0], byExtendingSelection: false) }
@@ -650,8 +654,8 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     if let delta = visible.rows.changes {
       let position = visible.rows.selection?[row] ?? row
       if delta.changed(position, i), let old = delta.pairs[position].old {
-        let was = delta.before.value(old, i - 1) ?? "NULL"
-        cell.stringValue = was + " → " + (value ?? "NULL")
+        let was = displayValue(delta.before.value(old, i - 1))
+        cell.stringValue = was + " → " + displayValue(value)
         let phrase = NSMutableAttributedString(
           string: cell.stringValue, attributes: [.font: cell.font!, .foregroundColor: pine])
         phrase.addAttribute(
@@ -676,8 +680,8 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         for c in delta.fields.indices where delta.changed(position, c + 1) {
           skip.insert(c + 1)
           summary +=
-            delta.fields[c] + "\n− " + (delta.before.value(old, c) ?? "NULL") + "\n+ "
-            + (delta.value(position, c + 1) ?? "NULL") + "\n\n"
+            delta.fields[c] + "\n− " + displayValue(delta.before.value(old, c)) + "\n+ "
+            + displayValue(delta.value(position, c + 1)) + "\n\n"
         }
       }
     }

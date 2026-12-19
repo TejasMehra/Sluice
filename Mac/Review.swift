@@ -1,12 +1,18 @@
 import AppKit
 
 func stamp(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
+func displayValue(_ value: String?) -> String {
+  guard let value else { return "NULL" }
+  if value.isEmpty { return "''" }
+  if value == "NULL" || value == "''" { return "“" + value + "”" }
+  return value
+}
 struct Transition: Hashable {
   let from: Data?
   let to: Data?
   func label(_ value: Data?) -> String {
     guard let value else { return "NULL" }
-    return value.isEmpty ? "''" : String(decoding: value, as: UTF8.self)
+    return displayValue(String(decoding: value, as: UTF8.self))
   }
   var title: String { from == to ? "Still " + label(to) : label(from) + " → " + label(to) }
 }

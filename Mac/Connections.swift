@@ -61,7 +61,7 @@ extension Workspace {
     display(result)
     report("Connection changed · Review the SQL before running.")
   }
-  @objc func editedConnection() {
+  @objc func editedConnection(_ notification: Notification) {
     profiles.selectItem(at: 0)
     connectionChanged()
   }
