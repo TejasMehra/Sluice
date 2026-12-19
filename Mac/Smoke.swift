@@ -47,12 +47,12 @@ extension Workspace {
         self.execute()
       case 8:
         precondition(self.result.rows.count == 1_000_000 && self.result.error == nil)
-        self.table.scrollRowToVisible(749999)
-        self.table.selectRowIndexes([749999], byExtendingSelection: false)
+        self.jumpField.stringValue = "750000"
+        self.jump()
         precondition(self.inspector.string.contains("750000"))
         self.editor.string = "SELECT i AS id FROM generate_series(1,1000001) i"
         self.execute()
-      default:
+      case 9:
         precondition(
           self.result.rows.count == 1_000_000 && self.result.error != nil && !self.compare.isEnabled
         )
@@ -64,6 +64,23 @@ extension Workspace {
           let invalid = ResultSet(fields: baseline.fields, rows: [["1", nil], [key, nil]])
           precondition((try? invalid.diff(from: baseline)) == nil)
         }
+        self.newDraft()
+        self.editor.string = "SELECT 42;"
+        self.switchDraft(0)
+        self.switchDraft(self.drafts.count - 1)
+        precondition(self.editor.string == "SELECT 42;")
+        self.runSQL(sample)
+      case 10:
+        precondition(self.groups.map { $0.count } == [6429, 2143, 1428])
+        let clicked = NSButton()
+        clicked.tag = 2
+        self.chooseGroup(clicked)
+      case 11:
+        precondition(self.visible.rows.count == 1428)
+        self.runSQL(
+          "SELECT NULL::text AS missing, '' AS empty, 'नदी' AS word FROM generate_series(1,4097)")
+      default:
+        precondition(self.result.rows.count == 4097 && self.result.rows[4096] == [nil, "", "नदी"])
         print("Demo checks passed")
         NSApp.terminate(nil)
         return

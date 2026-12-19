@@ -23,6 +23,10 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   let metrics = NSTextField(labelWithString: "—")
   let jumpField = NSTextField()
   var gridWidth: NSLayoutConstraint!
+  let breakdown = NSStackView()
+  var profileColumn = 0
+  var groups = [(value: String?, count: Int)]()
+  var match: Match?
   let inspectorPane = NSStackView()
   let table = NSTableView()
   let editor = NSTextView()
@@ -242,6 +246,14 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     let detail = pane(inspector)
     inspectorPane.orientation = .vertical
     inspectorPane.alignment = .width
+    breakdown.orientation = .vertical
+    breakdown.edgeInsets = NSEdgeInsets(top: 12, left: 10, bottom: 14, right: 10)
+    breakdown.spacing = 6
+    breakdown.wantsLayer = true
+    breakdown.layer?.backgroundColor = panelColor.cgColor
+    breakdown.layer?.cornerRadius = 10
+    breakdown.isHidden = true
+    inspectorPane.addArrangedSubview(breakdown)
     inspectorPane.addArrangedSubview(detail)
     inspectorPane.widthAnchor.constraint(equalToConstant: 240).isActive = true
     detail.widthAnchor.constraint(equalToConstant: 240).isActive = true
@@ -337,6 +349,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     }
     catalog = isCatalog
     context = label
+    match = nil
     lastSQL = sql
     remember(sql)
     metrics.stringValue = "Running…"
@@ -378,6 +391,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         self.task = nil
         self.filter.isEnabled = true
         self.run.title = "Run   ⌘↩"
+        self.profileColumn = data.fields.firstIndex(of: "status") ?? 0
         self.result = data
         let elapsed = Int(Date().timeIntervalSince(start) * 1000)
         self.metrics.stringValue = String(
@@ -395,6 +409,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     }
   }
   @objc func togglePin() {
+    match = nil
     snapshot = snapshot == nil ? result : nil
     pin.title = snapshot == nil ? "Pin result" : "Unpin"
     compare.isEnabled = snapshot != nil && result.error == nil
@@ -404,6 +419,8 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   }
   @objc func toggleDiff() {
     catalog = false
+    match = nil
+    profileColumn = 0
     showingDiff.toggle()
     compare.title = showingDiff ? "All rows" : "Compare"
     refresh()
@@ -416,7 +433,8 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     let old = snapshot
     let diff = showingDiff
     let search = filter.stringValue
-    if !diff && search.isEmpty {
+    let exact = match
+    if !diff && search.isEmpty && exact == nil {
       display(data)
       return
     }
@@ -425,10 +443,14 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       let output: ResultSet
       do {
         var rows = diff && old != nil ? try data.diff(from: old!) : data
-        if !search.isEmpty {
+        if !search.isEmpty || exact != nil {
           let source = rows.rows
           rows.rows.selection = source.indices.filter { index in
-            source[index].contains { ($0 ?? "NULL").localizedCaseInsensitiveContains(search) }
+            if let exact, !identical(source.value(index, exact.column), exact.value) {
+              return false
+            }
+            return search.isEmpty
+              || source[index].contains { ($0 ?? "NULL").localizedCaseInsensitiveContains(search) }
           }
         }
         output = rows
@@ -450,10 +472,14 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       }
     }
     table.reloadData()
+    renderProfile()
     inspector.string = data.error ?? "Select a row to inspect its values."
     var info = [context, "\(data.rows.count.formatted()) rows", demo ? "Local demo" : source]
     if showingDiff { info[0] = "Comparison · before and after shown separately" }
     if snapshot != nil { info.append("Pinned") }
+    if let match, data.fields.indices.contains(match.column) {
+      info.append("\(data.fields[match.column]) = \(match.value ?? "NULL")")
+    }
     report(data.error ?? info.filter { !$0.isEmpty }.joined(separator: "    ·    "))
     status.toolTip = data.error ?? lastSQL
   }
