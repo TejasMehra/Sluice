@@ -8,6 +8,7 @@ extension Workspace {
         return
       }
       print(step, self.status.stringValue)
+      fflush(stdout)
       switch step {
       case 0:
         precondition(self.visible.rows.count == 10000)
@@ -23,13 +24,22 @@ extension Workspace {
           to: URL(fileURLWithPath: "build/demo.png"))
         self.retry()
       case 2:
-        self.toggleDiff()
+        let view = self.window.contentView!
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try! rep.representation(using: .png, properties: [:])!.write(
+          to: URL(fileURLWithPath: "build/review.png"))
+        precondition(self.visible.rows.count == 1143)
+        precondition(self.changes?.counts == [1143, 0, 0, 8857])
+        let b = NSButton()
+        b.tag = self.flows.firstIndex { $0.0.title == "Still failed" }!
+        self.selectFlow(b)
       case 3:
-        precondition(self.visible.rows.count == 1428)
-        self.filter.stringValue = "delivered"
+        precondition(self.visible.rows.count == 285)
+        self.filter.stringValue = "failed"
         self.refresh()
       case 4:
-        precondition(self.visible.rows.count == 1428)
+        precondition(self.visible.rows.count == 285)
         self.editor.string = "SELECT pg_sleep(12)"
         self.execute()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.task?.cancel() }
@@ -71,6 +81,7 @@ extension Workspace {
         self.switchDraft(0)
         self.switchDraft(self.drafts.count - 1)
         precondition(self.editor.string == "SELECT 42;")
+        self.togglePin()
         self.runSQL(sample)
       case 10:
         precondition(self.groups.map { $0.count } == [6429, 2143, 1428])
@@ -81,7 +92,7 @@ extension Workspace {
         precondition(self.visible.rows.count == 1428)
         self.runSQL(
           "SELECT NULL::text AS missing, '' AS empty, 'नदी' AS word FROM generate_series(1,4097)")
-      default:
+      case 12:
         precondition(self.result.rows.count == 4097 && self.result.rows[4096] == [nil, "", "नदी"])
         let csv = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         do {
@@ -92,6 +103,23 @@ extension Workspace {
           let text = try String(contentsOf: csv, encoding: .utf8)
           precondition(text == "\"test\",\"empty\",\"null\"\r\n\"a\"\"b,\nc\",\"\",\r\n")
         } catch { fatalError(error.localizedDescription) }
+        self.runSQL("SELECT status, id FROM deliveries ORDER BY id")
+      case 13:
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bad = try? Baseline(
+          self.result, date: Date(), endpoint: self.baselineTarget, sql: self.lastSQL, key: 0)
+        precondition(bad == nil)
+        let b = try! Baseline(
+          self.result, date: Date(), endpoint: self.baselineTarget, sql: self.lastSQL, key: 1)
+        try! b.write(dir)
+        precondition((try? Baseline.load(dir, endpoint: ["different"])) == nil)
+        let doc = try! Baseline.load(dir, endpoint: self.baselineTarget)
+        self.restore(doc, name: "Saved check")
+        precondition(self.task == nil && self.keyMenu.indexOfSelectedItem == 1)
+        self.execute()
+      default:
+        precondition(self.changes?.counts == [0, 0, 0, 10000] && self.visible.rows.isEmpty)
         print("Demo checks passed")
         NSApp.terminate(nil)
         return

@@ -4,7 +4,7 @@ let env = ProcessInfo.processInfo.environment
 let demo = env["SluiceDemo"] == "1"
 let sample = "SELECT id, account, status, latency_ms, payload\nFROM deliveries\nORDER BY id;"
 let retrySQL = """
-  SELECT id, account, CASE WHEN status = 'failed' THEN 'delivered'
+  SELECT id, account, CASE WHEN status = 'failed' AND id % 5 <> 0 THEN 'delivered'
     ELSE status END AS status, latency_ms, payload
   FROM deliveries ORDER BY id;
   """
@@ -53,6 +53,18 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   let work = OperationQueue()
   var lastSQL = ""
   var generation = 0
+  var changes: Changes?
+  var runDate = Date(), pinnedDate = Date()
+  var pinnedSQL = ""
+  let keyMenu = NSPopUpButton()
+  let categories = NSPopUpButton()
+  let reviewBar = NSStackView()
+  let provenance = caption("")
+  var kind: Changes.Kind?
+  var flowColumn: Int?
+  var activeFlow: Transition?
+  var flows = [(Transition, Int)]()
+  let flowField = NSPopUpButton()
   var config: Connection {
     Connection(
       host: host.stringValue, port: port.stringValue, database: db.stringValue,
@@ -191,7 +203,14 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     draftMenu.widthAnchor.constraint(equalToConstant: 215).isActive = true
     switchDraft(0)
     let inspect = button("Inspector", #selector(flipInspector))
-    line([draftMenu, button("+", #selector(newDraft)), NSView(), inspect, run])
+    line([
+      draftMenu, button("+", #selector(newDraft)), NSView(), caption("Match by"), keyMenu, inspect,
+      run,
+    ])
+    keyMenu.target = self
+    keyMenu.action = #selector(changeKey)
+    keyMenu.widthAnchor.constraint(equalToConstant: 124).isActive = true
+    keyMenu.isEnabled = false
     add(sql)
     for b in [run, pin, compare] { b.target = self }
     pin.toolTip =
@@ -228,6 +247,14 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     run.bezelStyle = .push
     run.bezelColor = flame
     line(tools)
+    categories.target = self
+    categories.action = #selector(selectKind)
+    reviewBar.addArrangedSubview(categories)
+    reviewBar.addArrangedSubview(NSView())
+    reviewBar.addArrangedSubview(provenance)
+    flowField.widthAnchor.constraint(equalToConstant: 210).isActive = true
+    reviewBar.isHidden = true
+    add(reviewBar)
     work.maxConcurrentOperationCount = 1
     table.copySelection = { [weak self] in self?.copyRows() }
     table.target = self
@@ -328,6 +355,13 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   }
   @objc func retry() {
     guard task == nil else { return }
+    if snapshot == nil {
+      guard lastSQL == sample, result.error == nil, !result.fields.isEmpty else {
+        report("Run All deliveries first.")
+        return
+      }
+      togglePin()
+    }
     runSQL(retrySQL, label: "Simulated retry")
   }
   func report(_ message: String) {
@@ -350,6 +384,9 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       report("Check connection fields and SQL.")
       return
     }
+    resetScope()
+    changes = nil
+    keyMenu.isEnabled = false
     catalog = isCatalog
     context = label.isEmpty ? "Query \(currentDraft+1)" : label
     match = nil
@@ -396,12 +433,22 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         self.run.title = "Run   ⌘↩"
         self.profileColumn = data.fields.firstIndex(of: "status") ?? 0
         self.result = data
+        self.runDate = Date()
+        if self.snapshot == nil {
+          self.configureKeys(data.fields)
+        } else {
+          self.keyMenu.isEnabled = true
+        }
         let elapsed = Int(Date().timeIntervalSince(start) * 1000)
         self.metrics.stringValue = String(
           format: "%d ms  ·  %.1f MB", elapsed, Double(data.bytes) / 1_000_000)
         self.metrics.toolTip = "Elapsed time including connection · packed result size"
         self.pin.isEnabled = self.snapshot != nil || data.error == nil
         self.compare.isEnabled = self.snapshot != nil && data.error == nil
+        if self.compare.isEnabled && (identical(sql, self.pinnedSQL) || (demo && sql == retrySQL)) {
+          self.toggleDiff()
+          return
+        }
         self.refresh()
         if demo && sql == sample && data.rows.count > 6 {
           self.table.selectRowIndexes([6], byExtendingSelection: false)
@@ -413,7 +460,15 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   }
   @objc func togglePin() {
     match = nil
+    resetScope()
+    changes = nil
     snapshot = snapshot == nil ? result : nil
+    if snapshot != nil {
+      pinnedSQL = lastSQL
+      pinnedDate = runDate
+    } else {
+      configureKeys(result.fields)
+    }
     pin.title = snapshot == nil ? "Pin result" : "Unpin"
     compare.isEnabled = snapshot != nil && result.error == nil
     showingDiff = false
@@ -424,6 +479,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     catalog = false
     match = nil
     profileColumn = 0
+    resetScope()
     showingDiff.toggle()
     compare.title = showingDiff ? "All rows" : "Compare"
     refresh()
@@ -437,6 +493,15 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     let diff = showingDiff
     let search = filter.stringValue
     let exact = match
+    let cache = changes
+    let key = keyMenu.indexOfSelectedItem
+    let selectedKind = kind
+    let selectedFlow = activeFlow
+    let column =
+      flowColumn ?? data.fields.firstIndex(of: "status") ?? data.fields.indices.first(where: {
+        $0 != key
+      }) ?? 0
+    let cachedFlows = flows
     if !diff && search.isEmpty && exact == nil {
       display(data)
       return
@@ -447,7 +512,31 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       guard let operation else { return }
       let output: ResultSet
       do {
-        var rows = diff && old != nil ? try data.diff(from: old!) : data
+        var rows = data
+        if diff, let old {
+          let delta = try cache ?? Changes(old, data, key: key, operation: operation)
+          guard delta.fields.indices.contains(column) else {
+            throw Failure("Choose a valid field.")
+          }
+          let distribution =
+            cachedFlows.isEmpty ? delta.flows(column, operation: operation) : cachedFlows
+          if let selectedFlow {
+            rows = ResultSet(fields: ["Change"] + delta.fields)
+            rows.rows.changes = delta
+            rows.rows.selection = delta.pairs.indices.filter {
+              delta.flow($0, column) == selectedFlow
+            }
+          } else {
+            rows = delta.view(kind: selectedKind)
+          }
+          DispatchQueue.main.async {
+            if self.generation == version {
+              self.changes = delta
+              self.flowColumn = column
+              self.flows = distribution
+            }
+          }
+        }
         if !search.isEmpty || exact != nil {
           rows.rows.selection = rows.rows.matching(search, exact: exact, operation: operation)
         }
@@ -466,15 +555,21 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       for (i, title) in data.fields.enumerated() {
         let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(i)))
         c.title = title
-        c.width = title == "id" ? 62 : title == "payload" ? 330 : 117
+        c.width =
+          title == "id"
+          ? 62 : title == "payload" ? 330 : title == "status" && showingDiff ? 180 : 112
         table.addTableColumn(c)
       }
     }
     table.reloadData()
+    updateReview()
     renderProfile()
     inspector.string = data.error ?? "Select a row to inspect its values."
     var info = [context, "\(data.rows.count.formatted()) rows", demo ? "Local demo" : source]
-    if showingDiff { info[0] = "Comparison · before and after shown separately" }
+    if showingDiff {
+      info[0] = activeFlow?.title ?? kind?.title ?? "Changed, added and removed"
+      if data.rows.count > 0 { table.selectRowIndexes([0], byExtendingSelection: false) }
+    }
     if snapshot != nil { info.append("Pinned") }
     if let match, data.fields.indices.contains(match.column) {
       info.append("\(data.fields[match.column]) = \(match.value ?? "NULL")")
@@ -507,22 +602,46 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         ][
           value ?? ""] ?? .labelColor
     }
+    if let delta = visible.rows.changes {
+      let position = visible.rows.selection?[row] ?? row
+      if delta.changed(position, i), let old = delta.pairs[position].old {
+        let was = delta.before.value(old, i - 1) ?? "NULL"
+        cell.stringValue = was + " → " + (value ?? "NULL")
+        cell.textColor = flame
+        cell.toolTip = cell.stringValue
+      } else {
+        cell.toolTip = nil
+      }
+    }
     return cell
   }
   func tableViewSelectionDidChange(_ notification: Notification) {
     let i = table.selectedRow
     guard visible.rows.indices.contains(i) else { return }
-    inspector.string = zip(visible.fields, visible.rows[i]).map { field, value in
-      var text = value ?? "NULL"
-      if let data = value?.data(using: .utf8),
-        let obj = try? JSONSerialization.jsonObject(with: data),
-        let pretty = try? JSONSerialization.data(
-          withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
-      {
-        text = String(decoding: pretty, as: UTF8.self)
+    var summary = ""
+    if let delta = visible.rows.changes {
+      let position = visible.rows.selection?[i] ?? i
+      if let old = delta.pairs[position].old {
+        for c in delta.fields.indices where delta.changed(position, c + 1) {
+          summary +=
+            delta.fields[c] + "\n− " + (delta.before.value(old, c) ?? "NULL") + "\n+ "
+            + (delta.value(position, c + 1) ?? "NULL") + "\n\n"
+        }
       }
-      return field + "\n" + text
-    }.joined(separator: "\n\n")
+    }
+    inspector.string =
+      summary
+      + zip(visible.fields, visible.rows[i]).map { field, value in
+        var text = value ?? "NULL"
+        if let data = value?.data(using: .utf8),
+          let obj = try? JSONSerialization.jsonObject(with: data),
+          let pretty = try? JSONSerialization.data(
+            withJSONObject: obj, options: [.prettyPrinted, .sortedKeys])
+        {
+          text = String(decoding: pretty, as: UTF8.self)
+        }
+        return field + "\n" + text
+      }.joined(separator: "\n\n")
     inspector.textColor = .labelColor
     inspector.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
     for name in visible.fields {

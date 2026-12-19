@@ -12,7 +12,7 @@ struct ResultSet {
   var bytes = 0
 
   func diff(from old: ResultSet) throws -> ResultSet {
-    try Changes(old,self).view()
+    try Changes(old, self).view()
   }
 }
 struct Failure: LocalizedError {

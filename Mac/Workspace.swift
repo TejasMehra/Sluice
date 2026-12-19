@@ -90,7 +90,14 @@ extension Workspace {
     new.keyEquivalent = "n"
     new.keyEquivalentModifierMask = .command
     let browse = button("Browse tables", "tablecells", #selector(tables))
-    rail.setCustomSpacing(22, after: browse)
+    _ = browse
+    let save = button("Save baseline…", "square.and.arrow.down", #selector(saveBaseline))
+    save.keyEquivalent = "s"
+    save.keyEquivalentModifierMask = .command
+    let open = button("Open baseline…", "folder", #selector(openBaseline))
+    open.keyEquivalent = "o"
+    open.keyEquivalentModifierMask = .command
+    rail.setCustomSpacing(18, after: open)
     section(demo ? "TRY A QUERY" : "QUERY LIBRARY")
     for (i, item) in recipes.enumerated() {
       let b = button(

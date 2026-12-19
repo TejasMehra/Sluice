@@ -30,6 +30,13 @@ extension Workspace {
   func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn) {
     guard task == nil, let index = Int(tableColumn.identifier.rawValue) else { return }
     if inspectorPane.isHidden { flipInspector() }
+    if showingDiff {
+      if index > 0 {
+        flowField.selectItem(at: index - 1)
+        changeFlowColumn()
+      }
+      return
+    }
     profileColumn = index
     renderProfile()
   }
@@ -49,6 +56,10 @@ extension Workspace {
     }
     breakdown.isHidden = task != nil || visible.fields.isEmpty
     guard !breakdown.isHidden else { return }
+    if let delta = visible.rows.changes {
+      reviewPanel(delta)
+      return
+    }
     if !visible.fields.indices.contains(profileColumn) { profileColumn = 0 }
     let header = caption("    " + String(visible.fields[profileColumn].uppercased().prefix(20)))
     header.toolTip = "Click a column header to see its most common values."
