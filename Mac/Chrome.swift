@@ -47,7 +47,7 @@ final class SQLView:NSTextView {
       guard start==0 || text.character(at:start-1)==10 else{return}
       let line=1+text.substring(to:start).utf8.filter{$0==10}.count
       let number=String(line) as NSString
-      number.draw(at:NSPoint(x:8,y:rect.minY+origin.y+1),withAttributes:[.font:NSFont.monospacedDigitSystemFont(ofSize:12,weight:.regular),.foregroundColor:NSColor.tertiaryLabelColor])
+      number.draw(at:NSPoint(x:8,y:rect.minY+origin.y+1),withAttributes:[.font:NSFont.monospacedDigitSystemFont(ofSize:12,weight:.regular),.foregroundColor:NSColor.secondaryLabelColor])
     }
   }
 }

@@ -176,7 +176,10 @@ extension Workspace {
     guard task == nil else { return }
     let item = recipes[sender.tag]
     addDraft(item)
-    if demo { runSQL(item.sql, label: item.title) }
+    if demo {
+      if snapshot != nil && pinnedSQL==sample && item.sql==sample { togglePin() }
+      runSQL(item.sql, label: item.title)
+    }
   }
   @objc func flipInspector() {
     inspectorPane.isHidden.toggle()

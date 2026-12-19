@@ -44,10 +44,13 @@ extension Workspace {
     keyMenu.isEnabled = !fields.isEmpty
   }
   func updateReview() {
-    reviewBar.isHidden = !showingDiff
+    reviewBar.isHidden = !showingDiff || visible.rows.changes==nil
     if !showingDiff { return }
     guard let changes = visible.rows.changes else { return }
     let counts = changes.counts
+    let delta=changes.columnCounts.enumerated().filter{$0.element>0}
+    deltaLabel.stringValue=delta.count==1 ? "\(delta[0].element.formatted()) edits in \(changes.fields[delta[0].offset])" : "\(delta.count) fields changed"
+    deltaLabel.toolTip=delta.map{"\(changes.fields[$0.offset])   \($0.element.formatted())"}.joined(separator:"\n")
     categories.removeAllItems()
     categories.addItem(withTitle: "All changes  ·  \(counts.prefix(3).reduce(0,+).formatted())")
     for kind in Changes.Kind.allCases {
@@ -103,17 +106,28 @@ extension Workspace {
     flowField.selectItem(at: field)
     flowField.target = self
     flowField.action = #selector(changeFlowColumn)
-    breakdown.addArrangedSubview(caption("Value transitions"))
+    breakdown.addArrangedSubview(caption("Before                           After"))
     breakdown.addArrangedSubview(flowField)
     if flows.isEmpty {
       breakdown.addArrangedSubview(caption("Choose a short categorical field"))
     }
+    if (1...5).contains(flows.count){
+      let map=FlowMap()
+      map.entries=flows
+      map.selected=activeFlow
+      map.widthAnchor.constraint(equalToConstant:212).isActive=true
+      map.heightAnchor.constraint(equalToConstant:86).isActive=true
+      map.choose={ [weak self] i in let b=NSButton();b.tag=i;self?.selectFlow(b) }
+      map.toolTip="Matched rows only · click a band to filter"
+      breakdown.addArrangedSubview(map)
+    }
     for (i, pair) in flows.prefix(5).enumerated() {
       let b = NSButton(title: pair.0.title, target: self, action: #selector(selectFlow))
       b.tag = i
+      b.title=(activeFlow==pair.0 ? "×  " : "") + pair.0.title
       b.alignment = .left
       b.isBordered = false
-      b.contentTintColor = activeFlow == pair.0 ? violet : ink
+      b.contentTintColor = activeFlow == pair.0 ? violet : pair.0.from != pair.0.to ? pine : ink
       b.font = .systemFont(ofSize: 12, weight: .medium)
       b.cell?.lineBreakMode = .byTruncatingTail
       b.toolTip = pair.0.title + " · Click to isolate, click again to clear"
@@ -123,16 +137,7 @@ extension Workspace {
       let r = NSStackView(views: [b, NSView(), qty])
       r.widthAnchor.constraint(equalToConstant: 216).isActive = true
       breakdown.addArrangedSubview(r)
-      let bar=NSView()
-      bar.wantsLayer=true
-      bar.layer?.backgroundColor=(pair.0.from != pair.0.to ? pine : pair.0.title=="Still failed" ? brick : NSColor.gray).cgColor
-      bar.heightAnchor.constraint(equalToConstant:3).isActive=true
-      bar.widthAnchor.constraint(equalToConstant:max(2,216*CGFloat(pair.1)/CGFloat(max(delta.pairs.count,1)))).isActive=true
-      let track=NSStackView(views:[bar,NSView()])
-      track.spacing=0
-      track.widthAnchor.constraint(equalToConstant:216).isActive=true
-      breakdown.addArrangedSubview(track)
     }
-    breakdown.addArrangedSubview(caption("Matched keys · top five transitions"))
+    breakdown.addArrangedSubview(caption(flows.count>5 ? "Matched keys · top five" : "Matched keys · select to filter"))
   }
 }

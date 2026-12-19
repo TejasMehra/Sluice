@@ -4,8 +4,10 @@ let env = ProcessInfo.processInfo.environment
 let demo = env["SluiceDemo"] == "1"
 let sample = "SELECT id, account, status, latency_ms, payload\nFROM deliveries\nORDER BY id;"
 let retrySQL = """
-  SELECT id, account, CASE WHEN status = 'failed' AND id % 5 <> 0 THEN 'delivered'
-    ELSE status END AS status, latency_ms, payload
+  SELECT id, account,
+         CASE WHEN status = 'failed' AND id % 5 <> 0 THEN 'delivered'
+              ELSE status END AS status,
+         latency_ms, payload
   FROM deliveries ORDER BY id;
   """
 
@@ -53,11 +55,13 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   let work = OperationQueue()
   var lastSQL = ""
   var generation = 0
+  var welcome=demo && !CommandLine.arguments.contains("--check")
   var changes: Changes?
   var runDate = Date(), pinnedDate = Date()
   var pinnedSQL = ""
   let keyMenu = NSPopUpButton()
   let categories = NSPopUpButton()
+  let deltaLabel=caption("")
   let reviewBar = NSStackView()
   let provenance = caption("")
   var kind: Changes.Kind?
@@ -207,7 +211,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     for b in [run, pin, compare] { b.target = self }
     pin.toolTip =
       "Keep the entire query result in memory. Choose a unique first column for comparison."
-    compare.toolTip = "Compare by first column against the pinned result."
+    compare.toolTip = "Compare by the selected key against the pinned result."
     run.keyEquivalent = "\r"
     run.keyEquivalentModifierMask = .command
     run.bezelColor = ink
@@ -244,6 +248,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     categories.target = self
     categories.action = #selector(selectKind)
     reviewBar.addArrangedSubview(categories)
+    reviewBar.addArrangedSubview(deltaLabel)
     reviewBar.addArrangedSubview(NSView())
     reviewBar.addArrangedSubview(provenance)
     flowField.widthAnchor.constraint(equalToConstant: 210).isActive = true
@@ -358,6 +363,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       }
       togglePin()
     }
+    addDraft(Draft(title:"Retry preview",sql:retrySQL))
     runSQL(retrySQL, label: "Simulated retry")
   }
   func report(_ message: String) {
@@ -443,6 +449,11 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         self.compare.isEnabled = self.snapshot != nil && data.error == nil
         if self.compare.isEnabled && (identical(sql, self.pinnedSQL) || (demo && sql == retrySQL)) {
           self.toggleDiff()
+          return
+        }
+        if self.welcome && sql==sample && data.error==nil {
+          self.welcome=false
+          self.retry()
           return
         }
         self.refresh()
@@ -619,10 +630,12 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     let i = table.selectedRow
     guard visible.rows.indices.contains(i) else { return }
     var summary = ""
+    var skip=Set<Int>()
     if let delta = visible.rows.changes {
       let position = visible.rows.selection?[i] ?? i
       if let old = delta.pairs[position].old {
         for c in delta.fields.indices where delta.changed(position, c + 1) {
+          skip.insert(c+1)
           summary +=
             delta.fields[c] + "\n− " + (delta.before.value(old, c) ?? "NULL") + "\n+ "
             + (delta.value(position, c + 1) ?? "NULL") + "\n\n"
@@ -631,7 +644,9 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     }
     inspector.string =
       summary
-      + zip(visible.fields, visible.rows[i]).map { field, value in
+      + zip(visible.fields, visible.rows[i]).enumerated().compactMap { j,pair -> String? in
+        if skip.contains(j){return nil}
+        let (field,value)=pair
         var text = value ?? "NULL"
         if let data = value?.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data),
