@@ -2,7 +2,12 @@
 set -eu
 cd "$(dirname "$0")"
 app=build/Sluice.app/Contents/MacOS/Sluice
-test -x "$app" || bash build.sh
+for input in build.sh Cargo.toml Cargo.lock src/lib.rs Mac/*.swift Mac/Bridge.h assets/mark.svg; do
+  if [[ ! -x "$app" || "$input" -nt "$app" ]]; then
+    bash build.sh
+    break
+  fi
+done
 export PATH="$(brew --prefix postgresql@17)/bin:$PATH"
 unset PGHOSTADDR PGSERVICE PGSERVICEFILE PGOPTIONS PGSSLMODE PGPASSWORD PGTARGETSESSIONATTRS PGREQUIREAUTH
 dir=$(mktemp -d /tmp/sluice.XXXXXX)

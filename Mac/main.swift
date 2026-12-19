@@ -28,7 +28,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   var groups = [(value: String?, count: Int)]()
   var match: Match?
   let inspectorPane = NSStackView()
-  let table = NSTableView()
+  let table = ResultTable()
   let editor = NSTextView()
   let inspector = NSTextView()
   let status = NSTextField(labelWithString: "Ready")
@@ -66,6 +66,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     let bar = NSMenu()
     for (name, items) in [
       ("Sluice", [("Quit Sluice", "terminate:", "q")]),
+      ("Window", [("Close", "performClose:", "w"), ("Minimize", "performMiniaturize:", "m")]),
       (
         "Edit",
         [
@@ -204,6 +205,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     filter.placeholderString = "Filter loaded rows"
     filter.target = self
     filter.action = #selector(refresh)
+    filter.toolTip = "Search the loaded result. Click a column header for its most common values."
     filter.sendsSearchStringImmediately = true
     filter.widthAnchor.constraint(equalToConstant: 190).isActive = true
     var buttons: [NSView] = [pin, compare]
@@ -227,6 +229,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     run.bezelColor = flame
     line(tools)
     work.maxConcurrentOperationCount = 1
+    table.copySelection = { [weak self] in self?.copyRows() }
     table.target = self
     table.doubleAction = #selector(openTable)
     table.delegate = self
@@ -348,7 +351,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       return
     }
     catalog = isCatalog
-    context = label
+    context = label.isEmpty ? "Query \(currentDraft+1)" : label
     match = nil
     lastSQL = sql
     remember(sql)
@@ -555,14 +558,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     let data = exportData
     DispatchQueue.global().async {
       do {
-        func line(_ row: Row) -> String {
-          row.map { v in
-            v.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" } ?? ""
-          }.joined(separator: ",") + "\r\n"
-        }
-        var text = line(data.fields)
-        for row in data.rows { text += line(row) }
-        try text.write(to: url, atomically: true, encoding: .utf8)
+        try data.export(to: url)
         DispatchQueue.main.async { self.report("Exported \(data.rows.count) rows") }
       } catch { DispatchQueue.main.async { self.report(error.localizedDescription) } }
     }

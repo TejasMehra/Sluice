@@ -83,6 +83,15 @@ extension Workspace {
           "SELECT NULL::text AS missing, '' AS empty, 'नदी' AS word FROM generate_series(1,4097)")
       default:
         precondition(self.result.rows.count == 4097 && self.result.rows[4096] == [nil, "", "नदी"])
+        let csv = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do {
+          defer { try? FileManager.default.removeItem(at: csv) }
+          try self.result.export(to: csv)
+          let tiny = ResultSet(fields: ["test", "empty", "null"], rows: [["a\"b,\nc", "", nil]])
+          try tiny.export(to: csv)
+          let text = try String(contentsOf: csv, encoding: .utf8)
+          precondition(text == "\"test\",\"empty\",\"null\"\r\n\"a\"\"b,\nc\",\"\",\r\n")
+        } catch { fatalError(error.localizedDescription) }
         print("Demo checks passed")
         NSApp.terminate(nil)
         return

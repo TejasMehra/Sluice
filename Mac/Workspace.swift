@@ -176,3 +176,8 @@ extension Workspace {
     window.makeFirstResponder(table)
   }
 }
+
+final class ResultTable: NSTableView {
+  var copySelection: (() -> Void)?
+  @objc func copy(_ sender: Any?) { copySelection?() }
+}
