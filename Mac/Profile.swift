@@ -89,13 +89,13 @@ extension Workspace {
       button.toolTip = "Filter to this exact value"
       button.widthAnchor.constraint(equalToConstant: 147).isActive = true
       let qty = caption(item.count.formatted())
-      qty.textColor = cream
+      qty.textColor = ink
       let row = NSStackView(views: [button, NSView(), qty])
       row.widthAnchor.constraint(equalToConstant: 212).isActive = true
       let bar = NSView()
       bar.wantsLayer = true
       bar.layer?.backgroundColor =
-        [flame, NSColor.systemYellow, NSColor.systemPink, cream][i].cgColor
+        [pine, flame, brick, violet][i].cgColor
       bar.layer?.cornerRadius = 2
       bar.heightAnchor.constraint(equalToConstant: 4).isActive = true
       bar.widthAnchor.constraint(

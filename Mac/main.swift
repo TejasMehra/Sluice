@@ -29,7 +29,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   var match: Match?
   let inspectorPane = NSStackView()
   let table = ResultTable()
-  let editor = NSTextView()
+  let editor = SQLView()
   let inspector = NSTextView()
   let status = NSTextField(labelWithString: "Ready")
   let host = NSTextField(string: env["PGHOST"] ?? "localhost")
@@ -95,15 +95,15 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     }
     NSApp.mainMenu = bar
     window.title = demo ? "Sluice   /   Demo workspace" : "Sluice   /   PostgreSQL"
-    window.minSize = NSSize(width: 1080, height: 690)
+    window.minSize = NSSize(width: 1130, height: 720)
     let root = NSStackView()
     root.orientation = .vertical
-    root.spacing = 12
-    root.edgeInsets = NSEdgeInsets(top: 16, left: 18, bottom: 16, right: 18)
+    root.spacing = 9
+    root.edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 10, right: 16)
     let shell = NSStackView()
     shell.orientation = .vertical
     shell.spacing = 0
-    shell.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 14, right: 0)
+    shell.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
     window.contentView = shell
     shell.wantsLayer = true
     shell.layer?.backgroundColor = canvas.cgColor
@@ -112,15 +112,15 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     body.spacing = 0
     root.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -194).isActive = true
     shell.addArrangedSubview(body)
-    body.widthAnchor.constraint(equalTo: shell.widthAnchor, constant: -14).isActive = true
+    body.widthAnchor.constraint(equalTo: shell.widthAnchor, constant: 0).isActive = true
     root.wantsLayer = true
     root.layer?.backgroundColor = canvas.cgColor
-    window.appearance = NSAppearance(named: .darkAqua)
+    window.appearance = NSAppearance(named: .aqua)
     window.backgroundColor = canvas
     window.titlebarAppearsTransparent = true
     func add(_ v: NSView) {
       root.addArrangedSubview(v)
-      v.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -36).isActive = true
+      v.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -32).isActive = true
     }
     func line(_ views: [NSView]) {
       let stack = NSStackView(views: views)
@@ -131,8 +131,8 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     func button(_ title: String, _ action: Selector) -> NSButton {
       NSButton(title: title, target: self, action: action)
     }
-    let badge = NSTextField(labelWithString: "●   READ ONLY")
-    badge.textColor = flame
+    let badge = NSTextField(labelWithString: "Read only")
+    badge.textColor = pine
     badge.font = .boldSystemFont(ofSize: 11)
     var connections: [NSView] = [badge]
     for (label, field, width) in [
@@ -146,23 +146,15 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       connections += [NSTextField(labelWithString: label), field]
     }
     do {
-      let title = NSTextField(labelWithString: "Sluice")
-      title.font = .systemFont(ofSize: 18, weight: .semibold)
+      let title = NSTextField(labelWithString: demo ? "Webhook deliveries" : "PostgreSQL workspace")
+      title.font = .systemFont(ofSize: 15, weight: .semibold)
       if let url = Bundle.main.url(forResource: "Sluice", withExtension: "icns"),
         let image = NSImage(contentsOf: url)
       {
         NSApp.applicationIconImage = image
       }
-      let icon = NSImageView(image: NSApp.applicationIconImage)
-      icon.widthAnchor.constraint(equalToConstant: 32).isActive = true
-      icon.heightAnchor.constraint(equalToConstant: 32).isActive = true
-      let top = NSStackView(views: [
-        icon, title, NSView(), caption(demo ? "LOCAL DEMO    /    POSTGRESQL 17" : "POSTGRESQL"),
-        badge,
-      ])
-      top.edgeInsets = NSEdgeInsets(top: 2, left: 1, bottom: 12, right: 20)
-      shell.insertArrangedSubview(top, at: 0)
-      top.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
+      line([title,NSView(),caption(demo ? "Local demo   /   PostgreSQL 17" : "PostgreSQL"),badge])
+      let divider=NSBox();divider.boxType = .separator;add(divider)
     }
     if !demo { line(Array(connections.dropFirst())) }
     func pane(_ view: NSView) -> NSScrollView {
@@ -170,16 +162,16 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       s.hasVerticalScroller = true
       s.borderType = .noBorder
       s.wantsLayer = true
-      s.layer?.cornerRadius = 10
+      s.layer?.cornerRadius = 0
       s.layer?.masksToBounds = true
       s.backgroundColor = panelColor
       if let t = view as? NSTextView {
         t.backgroundColor = panelColor
-        t.textColor = cream
+        t.textColor = ink
         t.insertionPointColor = flame
         t.isRichText = false
         t.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
-        t.textContainerInset = NSSize(width: 10, height: 10)
+        t.textContainerInset = NSSize(width: t === editor ? 38 : 12, height: 12)
         t.isAutomaticQuoteSubstitutionEnabled = false
         t.isAutomaticDashSubstitutionEnabled = false
         t.isAutomaticTextReplacementEnabled = false
@@ -197,7 +189,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     let sql = pane(editor)
     editor.delegate = self
     highlight()
-    sql.heightAnchor.constraint(equalToConstant: 142).isActive = true
+    sql.heightAnchor.constraint(equalToConstant: 112).isActive = true
     draftMenu.target = self
     draftMenu.action = #selector(selectDraft)
     draftMenu.widthAnchor.constraint(equalToConstant: 215).isActive = true
@@ -218,7 +210,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     compare.toolTip = "Compare by first column against the pinned result."
     run.keyEquivalent = "\r"
     run.keyEquivalentModifierMask = .command
-    run.bezelColor = flame
+    run.bezelColor = ink
     pin.isEnabled = false
     compare.isEnabled = false
     filter.placeholderString = "Filter loaded rows"
@@ -240,12 +232,14 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         button("CSV…", #selector(exportCSV)),
       ]
     for case let b as NSButton in tools {
-      b.bezelStyle = .accessoryBarAction
-      b.contentTintColor = b === run ? flame : .white
+      b.isBordered=false
+      b.imagePosition = .imageLeading
+      b.image=NSImage(systemSymbolName:b===pin ? "pin" : b===compare ? "arrow.left.arrow.right" : b.title.contains("retry") ? "arrow.clockwise" : b.title.contains("CSV") ? "square.and.arrow.up" : "doc.on.doc",accessibilityDescription:nil)
+      b.contentTintColor = ink
       b.font = .systemFont(ofSize: 13, weight: .medium)
     }
     run.bezelStyle = .push
-    run.bezelColor = flame
+    run.bezelColor = ink
     line(tools)
     categories.target = self
     categories.action = #selector(selectKind)
@@ -262,14 +256,16 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     table.delegate = self
     table.dataSource = self
     table.usesAlternatingRowBackgroundColors = false
-    table.backgroundColor = panelColor
+    table.backgroundColor = .white
     table.gridStyleMask = .solidHorizontalGridLineMask
-    table.gridColor = NSColor.white.withAlphaComponent(0.055)
+    table.gridColor = rule
     table.allowsMultipleSelection = true
     table.allowsColumnReordering = false
-    table.rowHeight = 30
+    table.rowHeight = 28
     table.columnAutoresizingStyle = .noColumnAutoresizing
     let grid = pane(table)
+    grid.backgroundColor = .white
+    table.headerView?.frame.size.height=26
     grid.hasHorizontalScroller = true
     inspector.isEditable = false
     inspector.string = "Select a row to inspect its values."
@@ -281,7 +277,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     breakdown.spacing = 6
     breakdown.wantsLayer = true
     breakdown.layer?.backgroundColor = panelColor.cgColor
-    breakdown.layer?.cornerRadius = 10
+    breakdown.layer?.cornerRadius = 0
     breakdown.isHidden = true
     inspectorPane.addArrangedSubview(breakdown)
     inspectorPane.addArrangedSubview(detail)
@@ -324,7 +320,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       let text = (editor.string as NSString).substring(with: match.range)
       let color: NSColor =
         text.hasPrefix("--")
-        ? .secondaryLabelColor : text.hasPrefix("'") ? .systemOrange : flame
+        ? .secondaryLabelColor : text.hasPrefix("'") ? pine : violet
       layout.addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: match.range)
     }
   }
@@ -554,6 +550,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       for c in table.tableColumns { table.removeTableColumn(c) }
       for (i, title) in data.fields.enumerated() {
         let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(i)))
+        c.headerCell=Heading(textCell:title)
         c.title = title
         c.width =
           title == "id"
@@ -589,16 +586,17 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     cell.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
     cell.lineBreakMode = .byTruncatingTail
     let value = visible.rows.value(row, i)
+    cell.toolTip=nil
     cell.stringValue = value ?? "NULL"
     cell.textColor = value == nil ? .secondaryLabelColor : .labelColor
     if showingDiff && i == 0 {
-      cell.textColor = ["After", "Added"].contains(value ?? "") ? .systemGreen : .systemOrange
+      cell.textColor = value=="Added" ? pine : value=="Removed" ? brick : value=="Changed" ? violet : .secondaryLabelColor
     }
     if visible.fields[i] == "status" {
       cell.textColor =
         [
-          "failed": NSColor.systemPink, "pending": .systemYellow,
-          "delivered": NSColor(srgbRed: 0.65, green: 0.83, blue: 0.54, alpha: 1),
+          "failed": brick, "pending": .systemBrown,
+          "delivered": pine,
         ][
           value ?? ""] ?? .labelColor
     }
@@ -607,7 +605,9 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       if delta.changed(position, i), let old = delta.pairs[position].old {
         let was = delta.before.value(old, i - 1) ?? "NULL"
         cell.stringValue = was + " → " + (value ?? "NULL")
-        cell.textColor = flame
+        let phrase=NSMutableAttributedString(string:cell.stringValue,attributes:[.font:cell.font!,.foregroundColor:pine])
+        phrase.addAttribute(.foregroundColor,value:brick,range:NSRange(location:0,length:(was as NSString).length))
+        cell.attributedStringValue=phrase
         cell.toolTip = cell.stringValue
       } else {
         cell.toolTip = nil
@@ -642,14 +642,18 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         }
         return field + "\n" + text
       }.joined(separator: "\n\n")
-    inspector.textColor = .labelColor
+    inspector.textColor = ink
     inspector.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
     for name in visible.fields {
       let range = (inspector.string as NSString).range(of: name + "\n")
       if range.location != NSNotFound {
         inspector.textStorage?.addAttribute(
-          .foregroundColor, value: flame, range: range)
+          .foregroundColor, value: violet, range: range)
       }
+    }
+    for line in summary.components(separatedBy:"\n") where line.hasPrefix("− ") || line.hasPrefix("+ "){
+      let r=(inspector.string as NSString).range(of:line)
+      if r.location != NSNotFound {inspector.textStorage?.addAttribute(.foregroundColor,value:line.hasPrefix("+") ? pine : brick,range:r)}
     }
     inspector.scrollToBeginningOfDocument(nil)
   }

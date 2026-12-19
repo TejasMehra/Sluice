@@ -113,7 +113,7 @@ extension Workspace {
       b.tag = i
       b.alignment = .left
       b.isBordered = false
-      b.contentTintColor = activeFlow == pair.0 ? flame : cream
+      b.contentTintColor = activeFlow == pair.0 ? violet : ink
       b.font = .systemFont(ofSize: 12, weight: .medium)
       b.cell?.lineBreakMode = .byTruncatingTail
       b.toolTip = pair.0.title + " · Click to isolate, click again to clear"
@@ -123,6 +123,15 @@ extension Workspace {
       let r = NSStackView(views: [b, NSView(), qty])
       r.widthAnchor.constraint(equalToConstant: 216).isActive = true
       breakdown.addArrangedSubview(r)
+      let bar=NSView()
+      bar.wantsLayer=true
+      bar.layer?.backgroundColor=(pair.0.from != pair.0.to ? pine : pair.0.title=="Still failed" ? brick : NSColor.gray).cgColor
+      bar.heightAnchor.constraint(equalToConstant:3).isActive=true
+      bar.widthAnchor.constraint(equalToConstant:max(2,216*CGFloat(pair.1)/CGFloat(max(delta.pairs.count,1)))).isActive=true
+      let track=NSStackView(views:[bar,NSView()])
+      track.spacing=0
+      track.widthAnchor.constraint(equalToConstant:216).isActive=true
+      breakdown.addArrangedSubview(track)
     }
     breakdown.addArrangedSubview(caption("Matched keys · top five transitions"))
   }

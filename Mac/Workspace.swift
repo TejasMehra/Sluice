@@ -2,8 +2,8 @@ import AppKit
 
 let flame = NSColor(srgbRed: 1, green: 0.52, blue: 0.29, alpha: 1)
 let cream = NSColor(srgbRed: 1, green: 0.94, blue: 0.86, alpha: 1)
-let panelColor = NSColor(srgbRed: 0.14, green: 0.13, blue: 0.13, alpha: 1)
-let canvas = NSColor(srgbRed: 0.095, green: 0.09, blue: 0.09, alpha: 1)
+let panelColor = paper
+let canvas = NSColor.white
 
 struct Draft {
   var title: String
@@ -60,12 +60,12 @@ extension Workspace {
   func sidebar() -> NSView {
     let rail = NSStackView()
     rail.orientation = .vertical
-    rail.spacing = 6
+    rail.spacing = 4
     rail.alignment = .leading
     rail.edgeInsets = NSEdgeInsets(top: 15, left: 14, bottom: 14, right: 14)
     rail.wantsLayer = true
-    rail.layer?.cornerRadius = 12
-    rail.layer?.backgroundColor = panelColor.cgColor
+    rail.appearance=NSAppearance(named:.darkAqua)
+    rail.layer?.backgroundColor = NSColor(srgbRed:0.105,green:0.11,blue:0.125,alpha:1).cgColor
     rail.widthAnchor.constraint(equalToConstant: 194).isActive = true
     func section(_ title: String) {
       let item = caption(title)
@@ -78,14 +78,23 @@ extension Workspace {
       b.imagePosition = .imageLeading
       b.isBordered = false
       b.alignment = .left
-      b.contentTintColor = cream
-      b.font = .systemFont(ofSize: 13, weight: .medium)
+      b.contentTintColor = NSColor(white:0.87,alpha:1)
+      b.font = .systemFont(ofSize: 13, weight: .regular)
       b.heightAnchor.constraint(equalToConstant: 27).isActive = true
       b.widthAnchor.constraint(equalToConstant: 166).isActive = true
       rail.addArrangedSubview(b)
       return b
     }
-    section("WORKSPACE")
+    let logo=NSImageView()
+    if let url=Bundle.main.url(forResource:"Sluice",withExtension:"icns") {logo.image=NSImage(contentsOf:url)}
+    logo.widthAnchor.constraint(equalToConstant:34).isActive=true
+    logo.heightAnchor.constraint(equalToConstant:34).isActive=true
+    let brand=NSTextField(labelWithString:"Sluice")
+    brand.font = .systemFont(ofSize:21,weight:.bold)
+    let mast=NSStackView(views:[logo,brand])
+    rail.addArrangedSubview(mast)
+    rail.setCustomSpacing(20,after:mast)
+    section("Workspace")
     let new = button("New query", "plus.square", #selector(newDraft))
     new.keyEquivalent = "n"
     new.keyEquivalentModifierMask = .command
@@ -98,7 +107,7 @@ extension Workspace {
     open.keyEquivalent = "o"
     open.keyEquivalentModifierMask = .command
     rail.setCustomSpacing(18, after: open)
-    section(demo ? "TRY A QUERY" : "QUERY LIBRARY")
+    section(demo ? "Examples" : "Query library")
     for (i, item) in recipes.enumerated() {
       let b = button(
         item.title, ["tray.full", "chart.bar", "square.stack", "clock", "bolt"][i],
@@ -107,8 +116,8 @@ extension Workspace {
       b.toolTip = item.sql
       if i == recipes.count - 1 { rail.setCustomSpacing(22, after: b) }
     }
-    section("RECENT RUNS")
-    for i in 0..<4 {
+    section("Recent")
+    for i in 0..<3 {
       let b = button("", "clock.arrow.circlepath", #selector(recall))
       b.tag = i
       b.cell?.lineBreakMode = .byTruncatingTail
@@ -118,7 +127,7 @@ extension Workspace {
     }
     let space = NSView()
     rail.addArrangedSubview(space)
-    section("LAST QUERY")
+    section("Elapsed  /  Packed size")
     metrics.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
     metrics.textColor = flame
     rail.addArrangedSubview(metrics)
@@ -127,7 +136,7 @@ extension Workspace {
   func remember(_ sql: String) {
     history.removeAll { $0 == sql }
     history.insert(sql, at: 0)
-    history = Array(history.prefix(4))
+    history = Array(history.prefix(3))
     for (b, text) in zip(historyButtons, history) {
       b.isHidden = false
       b.title = "  " + String(text.replacingOccurrences(of: "\n", with: " ").prefix(19))
