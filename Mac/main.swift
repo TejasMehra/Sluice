@@ -439,24 +439,20 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       return
     }
     report("Working…")
-    work.addOperation {
+    let operation = BlockOperation()
+    operation.addExecutionBlock { [weak operation] in
+      guard let operation else { return }
       let output: ResultSet
       do {
         var rows = diff && old != nil ? try data.diff(from: old!) : data
         if !search.isEmpty || exact != nil {
-          let source = rows.rows
-          rows.rows.selection = source.indices.filter { index in
-            if let exact, !identical(source.value(index, exact.column), exact.value) {
-              return false
-            }
-            return search.isEmpty
-              || source[index].contains { ($0 ?? "NULL").localizedCaseInsensitiveContains(search) }
-          }
+          rows.rows.selection = rows.rows.matching(search, exact: exact, operation: operation)
         }
         output = rows
       } catch { output = ResultSet(error: error.localizedDescription) }
       DispatchQueue.main.async { if self.generation == version { self.display(output) } }
     }
+    work.addOperation(operation)
   }
   func display(_ data: ResultSet) {
     table.deselectAll(nil)

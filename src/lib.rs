@@ -115,3 +115,50 @@ mod tests {
         assert_eq!(p.get(values.len()), None);
     }
 }
+
+// One byte per row. The caller owns both buffers for the duration of the call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn sl_search(
+    page: &Page,
+    cols: usize,
+    query: *const u8,
+    n: usize,
+    mask: *mut u8,
+    rows: usize,
+) {
+    if n == 0 || cols == 0 || rows != page.ends.len() / cols {
+        return;
+    }
+    let query = unsafe { slice::from_raw_parts(query, n) };
+    let out = unsafe { slice::from_raw_parts_mut(mask, rows) };
+    for (r, value) in out.iter_mut().enumerate() {
+        *value = (0..cols).any(|c| {
+            let cell = page.get(r * cols + c).unwrap_or(b"NULL");
+            cell.windows(n).any(|w| w.eq_ignore_ascii_case(query))
+        }) as u8;
+    }
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    #[test]
+    fn bounded_by_cell() {
+        let mut page = Page::default();
+        for v in [
+            Some("AL"),
+            Some("pha"),
+            None,
+            Some("alpha"),
+            Some(""),
+            Some("ß"),
+        ] {
+            page.push(v.map(str::as_bytes))
+        }
+        let mut mask = [0u8; 3];
+        for q in ["Alpha", "null"] {
+            unsafe { sl_search(&page, 2, q.as_ptr(), q.len(), mask.as_mut_ptr(), 3) }
+            assert_eq!(mask, [0, 1, 0]);
+        }
+    }
+}

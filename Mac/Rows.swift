@@ -49,3 +49,37 @@ struct Rows: RandomAccessCollection, ExpressibleByArrayLiteral {
     return (0..<p.columns).map { p.value(row, $0) }
   }
 }
+
+extension Rows {
+  func matching(_ search: String, exact: Match?, operation: Operation) -> [Int] {
+    var indices = [Int]()
+    if !pages.isEmpty && !search.isEmpty && search.utf8.allSatisfy({ $0 < 128 }) {
+      let query = Array(search.utf8)
+      for (i, p) in pages.enumerated() {
+        if operation.isCancelled { return [] }
+        let limit = i + 1 < pages.count ? pages[i + 1].start : loaded
+        let n = limit - p.start
+        if n == 0 { continue }
+        var mask = [UInt8](repeating: 0, count: n)
+        sl_search(p.handle, p.columns, query, query.count, &mask, n)
+        for offset in mask.indices where mask[offset] != 0 {
+          let row = p.start + offset
+          if let exact, !identical(p.value(row, exact.column), exact.value) { continue }
+          indices.append(row)
+        }
+      }
+    } else {
+      for index in self.indices {
+        if index % 1024 == 0 && operation.isCancelled { return [] }
+        if let exact, !identical(value(index, exact.column), exact.value) { continue }
+        if search.isEmpty
+          || self[index].contains(where: { ($0 ?? "NULL").localizedCaseInsensitiveContains(search) }
+          )
+        {
+          indices.append(index)
+        }
+      }
+    }
+    return indices
+  }
+}

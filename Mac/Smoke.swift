@@ -50,6 +50,8 @@ extension Workspace {
         self.jumpField.stringValue = "750000"
         self.jump()
         precondition(self.inspector.string.contains("750000"))
+        let found = self.result.rows.matching("750000", exact: nil, operation: Operation())
+        precondition(found == [749999])
         self.editor.string = "SELECT i AS id FROM generate_series(1,1000001) i"
         self.execute()
       case 9:
