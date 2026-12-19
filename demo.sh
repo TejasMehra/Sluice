@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 app=build/Sluice.app/Contents/MacOS/Sluice
 if [[ "${1:-}" == "--check-archive" ]]; then
   app=build/relocated/Sluice.app/Contents/MacOS/Sluice
+  archive=1
   set -- --check
 else
 for input in build.sh Cargo.toml Cargo.lock src/lib.rs Mac/*.swift Mac/Bridge.h assets/mark.svg; do
@@ -31,3 +32,6 @@ CREATE ROLE explorer LOGIN;
 GRANT SELECT ON deliveries TO explorer;
 SQL
 PGUSER=explorer SluiceDemo=1 "$app" "$@"
+if [[ "${archive:-}" == 1 ]]; then
+  PGUSER=explorer SluiceDemo=0 SluiceTestClient=1 "$app" --check-client
+fi

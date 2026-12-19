@@ -128,3 +128,35 @@ extension Workspace {
     }
   }
 }
+
+extension Workspace {
+  func checkClient(_ step: Int = 0) {
+    if step == 0 {
+      let suite = "test." + UUID().uuidString
+      let defaults = UserDefaults(suiteName: suite)!
+      defer { defaults.removePersistentDomain(forName: suite) }
+      store = ProfileStore(defaults: defaults)
+      store.entries["Test"] = activeEndpoint
+      password.stringValue = "not-persisted"
+      loadProfiles()
+      profiles.selectItem(at: 1)
+      selectProfile()
+      precondition(password.stringValue.isEmpty && store.entries["Test"] == activeEndpoint)
+      execute()
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+      if self.task != nil {
+        self.checkClient(1)
+        return
+      }
+      precondition(self.result.error == nil && self.result.rows.first?[1] == "explorer")
+      let view = self.window.contentView!
+      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+      view.cacheDisplay(in: view.bounds, to: rep)
+      try! rep.representation(using: .png, properties: [:])!.write(
+        to: URL(fileURLWithPath: "build/client.png"))
+      print("Normal connection screen passed")
+      NSApp.terminate(nil)
+    }
+  }
+}

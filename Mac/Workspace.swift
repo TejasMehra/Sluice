@@ -64,8 +64,9 @@ extension Workspace {
     rail.alignment = .leading
     rail.edgeInsets = NSEdgeInsets(top: 15, left: 14, bottom: 14, right: 14)
     rail.wantsLayer = true
-    rail.appearance=NSAppearance(named:.darkAqua)
-    rail.layer?.backgroundColor = NSColor(srgbRed:0.105,green:0.11,blue:0.125,alpha:1).cgColor
+    rail.appearance = NSAppearance(named: .darkAqua)
+    rail.layer?.backgroundColor =
+      NSColor(srgbRed: 0.105, green: 0.11, blue: 0.125, alpha: 1).cgColor
     rail.widthAnchor.constraint(equalToConstant: 194).isActive = true
     func section(_ title: String) {
       let item = caption(title)
@@ -78,22 +79,24 @@ extension Workspace {
       b.imagePosition = .imageLeading
       b.isBordered = false
       b.alignment = .left
-      b.contentTintColor = NSColor(white:0.87,alpha:1)
+      b.contentTintColor = NSColor(white: 0.87, alpha: 1)
       b.font = .systemFont(ofSize: 13, weight: .regular)
       b.heightAnchor.constraint(equalToConstant: 27).isActive = true
       b.widthAnchor.constraint(equalToConstant: 166).isActive = true
       rail.addArrangedSubview(b)
       return b
     }
-    let logo=NSImageView()
-    if let url=Bundle.main.url(forResource:"Sluice",withExtension:"icns") {logo.image=NSImage(contentsOf:url)}
-    logo.widthAnchor.constraint(equalToConstant:34).isActive=true
-    logo.heightAnchor.constraint(equalToConstant:34).isActive=true
-    let brand=NSTextField(labelWithString:"Sluice")
-    brand.font = .systemFont(ofSize:21,weight:.bold)
-    let mast=NSStackView(views:[logo,brand])
+    let logo = NSImageView()
+    if let url = Bundle.main.url(forResource: "Sluice", withExtension: "icns") {
+      logo.image = NSImage(contentsOf: url)
+    }
+    logo.widthAnchor.constraint(equalToConstant: 34).isActive = true
+    logo.heightAnchor.constraint(equalToConstant: 34).isActive = true
+    let brand = NSTextField(labelWithString: "Sluice")
+    brand.font = .systemFont(ofSize: 21, weight: .bold)
+    let mast = NSStackView(views: [logo, brand])
     rail.addArrangedSubview(mast)
-    rail.setCustomSpacing(20,after:mast)
+    rail.setCustomSpacing(20, after: mast)
     section("Workspace")
     let new = button("New query", "plus.square", #selector(newDraft))
     new.keyEquivalent = "n"
@@ -177,7 +180,7 @@ extension Workspace {
     let item = recipes[sender.tag]
     addDraft(item)
     if demo {
-      if snapshot != nil && pinnedSQL==sample && item.sql==sample { togglePin() }
+      if snapshot != nil && pinnedSQL == sample && item.sql == sample { togglePin() }
       runSQL(item.sql, label: item.title)
     }
   }

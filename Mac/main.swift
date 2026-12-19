@@ -39,6 +39,8 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   let user = NSTextField(string: env["PGUSER"] ?? NSUserName())
   let db = NSTextField(string: env["PGDATABASE"] ?? "postgres")
   let password = NSSecureTextField()
+  let profiles = NSPopUpButton()
+  var store = ProfileStore(defaults: .standard)
   let run = NSButton(title: "Run   ⌘↩", target: nil, action: #selector(execute))
   let pin = NSButton(title: "Pin result", target: nil, action: #selector(togglePin))
   let compare = NSButton(title: "Compare", target: nil, action: #selector(toggleDiff))
@@ -55,13 +57,13 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
   let work = OperationQueue()
   var lastSQL = ""
   var generation = 0
-  var welcome=demo && !CommandLine.arguments.contains("--check")
+  var welcome = demo && !CommandLine.arguments.contains("--check")
   var changes: Changes?
   var runDate = Date(), pinnedDate = Date()
   var pinnedSQL = ""
   let keyMenu = NSPopUpButton()
   let categories = NSPopUpButton()
-  let deltaLabel=caption("")
+  let deltaLabel = caption("")
   let reviewBar = NSStackView()
   let provenance = caption("")
   var kind: Changes.Kind?
@@ -157,8 +159,24 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       {
         NSApp.applicationIconImage = image
       }
-      line([title,NSView(),caption(demo ? "Local demo   /   PostgreSQL 17" : "PostgreSQL"),badge])
-      let divider=NSBox();divider.boxType = .separator;add(divider)
+      if demo {
+        line([title, NSView(), caption("Local demo   /   PostgreSQL 17"), badge])
+      } else {
+        loadProfiles()
+        profiles.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        line([
+          profiles, button("Save connection…", #selector(saveProfile)),
+          button("Forget", #selector(removeProfile)), NSView(), caption("PostgreSQL"), badge,
+        ])
+        for field in [host, port, user, db] {
+          NotificationCenter.default.addObserver(
+            self, selector: #selector(editedConnection), name: NSControl.textDidChangeNotification,
+            object: field)
+        }
+      }
+      let divider = NSBox()
+      divider.boxType = .separator
+      add(divider)
     }
     if !demo { line(Array(connections.dropFirst())) }
     func pane(_ view: NSView) -> NSScrollView {
@@ -236,9 +254,16 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
         button("CSV…", #selector(exportCSV)),
       ]
     for case let b as NSButton in tools {
-      b.isBordered=false
+      b.isBordered = false
       b.imagePosition = .imageLeading
-      b.image=NSImage(systemSymbolName:b===pin ? "pin" : b===compare ? "arrow.left.arrow.right" : b.title.contains("retry") ? "arrow.clockwise" : b.title.contains("CSV") ? "square.and.arrow.up" : "doc.on.doc",accessibilityDescription:nil)
+      b.image = NSImage(
+        systemSymbolName: b === pin
+          ? "pin"
+          : b === compare
+            ? "arrow.left.arrow.right"
+            : b.title.contains("retry")
+              ? "arrow.clockwise" : b.title.contains("CSV") ? "square.and.arrow.up" : "doc.on.doc",
+        accessibilityDescription: nil)
       b.contentTintColor = ink
       b.font = .systemFont(ofSize: 13, weight: .medium)
     }
@@ -270,7 +295,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     table.columnAutoresizingStyle = .noColumnAutoresizing
     let grid = pane(table)
     grid.backgroundColor = .white
-    table.headerView?.frame.size.height=26
+    table.headerView?.frame.size.height = 26
     grid.hasHorizontalScroller = true
     inspector.isEditable = false
     inspector.string = "Select a row to inspect its values."
@@ -305,6 +330,9 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     window.makeKeyAndOrderFront(nil)
     window.makeFirstResponder(editor)
     NSApp.activate(ignoringOtherApps: true)
+    if !demo && CommandLine.arguments.contains("--check-client") && env["SluiceTestClient"] == "1" {
+      checkClient()
+    }
     if demo {
       execute()
       if CommandLine.arguments.contains("--check") { checkDemo() }
@@ -363,7 +391,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       }
       togglePin()
     }
-    addDraft(Draft(title:"Retry preview",sql:retrySQL))
+    addDraft(Draft(title: "Retry preview", sql: retrySQL))
     runSQL(retrySQL, label: "Simulated retry")
   }
   func report(_ message: String) {
@@ -398,6 +426,8 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     work.cancelAllOperations()
     let query = Query()
     task = query
+    for field in [host, user, port, db, password] { field.isEditable = false }
+    profiles.isEnabled = false
     filter.isEnabled = false
     generation += 1
     let connection = config
@@ -431,6 +461,10 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       }
       DispatchQueue.main.async {
         self.task = nil
+        for field in [self.host, self.user, self.port, self.db, self.password] {
+          field.isEditable = true
+        }
+        self.profiles.isEnabled = true
         self.filter.isEnabled = true
         self.run.title = "Run   ⌘↩"
         self.profileColumn = data.fields.firstIndex(of: "status") ?? 0
@@ -451,8 +485,8 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
           self.toggleDiff()
           return
         }
-        if self.welcome && sql==sample && data.error==nil {
-          self.welcome=false
+        if self.welcome && sql == sample && data.error == nil {
+          self.welcome = false
           self.retry()
           return
         }
@@ -561,7 +595,7 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       for c in table.tableColumns { table.removeTableColumn(c) }
       for (i, title) in data.fields.enumerated() {
         let c = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(i)))
-        c.headerCell=Heading(textCell:title)
+        c.headerCell = Heading(textCell: title)
         c.title = title
         c.width =
           title == "id"
@@ -597,11 +631,13 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     cell.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
     cell.lineBreakMode = .byTruncatingTail
     let value = visible.rows.value(row, i)
-    cell.toolTip=nil
+    cell.toolTip = nil
     cell.stringValue = value ?? "NULL"
     cell.textColor = value == nil ? .secondaryLabelColor : .labelColor
     if showingDiff && i == 0 {
-      cell.textColor = value=="Added" ? pine : value=="Removed" ? brick : value=="Changed" ? violet : .secondaryLabelColor
+      cell.textColor =
+        value == "Added"
+        ? pine : value == "Removed" ? brick : value == "Changed" ? violet : .secondaryLabelColor
     }
     if visible.fields[i] == "status" {
       cell.textColor =
@@ -616,9 +652,12 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
       if delta.changed(position, i), let old = delta.pairs[position].old {
         let was = delta.before.value(old, i - 1) ?? "NULL"
         cell.stringValue = was + " → " + (value ?? "NULL")
-        let phrase=NSMutableAttributedString(string:cell.stringValue,attributes:[.font:cell.font!,.foregroundColor:pine])
-        phrase.addAttribute(.foregroundColor,value:brick,range:NSRange(location:0,length:(was as NSString).length))
-        cell.attributedStringValue=phrase
+        let phrase = NSMutableAttributedString(
+          string: cell.stringValue, attributes: [.font: cell.font!, .foregroundColor: pine])
+        phrase.addAttribute(
+          .foregroundColor, value: brick,
+          range: NSRange(location: 0, length: (was as NSString).length))
+        cell.attributedStringValue = phrase
         cell.toolTip = cell.stringValue
       } else {
         cell.toolTip = nil
@@ -630,12 +669,12 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     let i = table.selectedRow
     guard visible.rows.indices.contains(i) else { return }
     var summary = ""
-    var skip=Set<Int>()
+    var skip = Set<Int>()
     if let delta = visible.rows.changes {
       let position = visible.rows.selection?[i] ?? i
       if let old = delta.pairs[position].old {
         for c in delta.fields.indices where delta.changed(position, c + 1) {
-          skip.insert(c+1)
+          skip.insert(c + 1)
           summary +=
             delta.fields[c] + "\n− " + (delta.before.value(old, c) ?? "NULL") + "\n+ "
             + (delta.value(position, c + 1) ?? "NULL") + "\n\n"
@@ -644,9 +683,9 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
     }
     inspector.string =
       summary
-      + zip(visible.fields, visible.rows[i]).enumerated().compactMap { j,pair -> String? in
-        if skip.contains(j){return nil}
-        let (field,value)=pair
+      + zip(visible.fields, visible.rows[i]).enumerated().compactMap { j, pair -> String? in
+        if skip.contains(j) { return nil }
+        let (field, value) = pair
         var text = value ?? "NULL"
         if let data = value?.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data),
@@ -666,9 +705,13 @@ final class Workspace: NSObject, NSTextViewDelegate, NSApplicationDelegate, NSTa
           .foregroundColor, value: violet, range: range)
       }
     }
-    for line in summary.components(separatedBy:"\n") where line.hasPrefix("− ") || line.hasPrefix("+ "){
-      let r=(inspector.string as NSString).range(of:line)
-      if r.location != NSNotFound {inspector.textStorage?.addAttribute(.foregroundColor,value:line.hasPrefix("+") ? pine : brick,range:r)}
+    for line in summary.components(separatedBy: "\n")
+    where line.hasPrefix("− ") || line.hasPrefix("+ ") {
+      let r = (inspector.string as NSString).range(of: line)
+      if r.location != NSNotFound {
+        inspector.textStorage?.addAttribute(
+          .foregroundColor, value: line.hasPrefix("+") ? pine : brick, range: r)
+      }
     }
     inspector.scrollToBeginningOfDocument(nil)
   }

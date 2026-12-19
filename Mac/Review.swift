@@ -44,13 +44,17 @@ extension Workspace {
     keyMenu.isEnabled = !fields.isEmpty
   }
   func updateReview() {
-    reviewBar.isHidden = !showingDiff || visible.rows.changes==nil
+    reviewBar.isHidden = !showingDiff || visible.rows.changes == nil
     if !showingDiff { return }
     guard let changes = visible.rows.changes else { return }
     let counts = changes.counts
-    let delta=changes.columnCounts.enumerated().filter{$0.element>0}
-    deltaLabel.stringValue=delta.count==1 ? "\(delta[0].element.formatted()) edits in \(changes.fields[delta[0].offset])" : "\(delta.count) fields changed"
-    deltaLabel.toolTip=delta.map{"\(changes.fields[$0.offset])   \($0.element.formatted())"}.joined(separator:"\n")
+    let delta = changes.columnCounts.enumerated().filter { $0.element > 0 }
+    deltaLabel.stringValue =
+      delta.count == 1
+      ? "\(delta[0].element.formatted()) edits in \(changes.fields[delta[0].offset])"
+      : "\(delta.count) fields changed"
+    deltaLabel.toolTip = delta.map { "\(changes.fields[$0.offset])   \($0.element.formatted())" }
+      .joined(separator: "\n")
     categories.removeAllItems()
     categories.addItem(withTitle: "All changes  ·  \(counts.prefix(3).reduce(0,+).formatted())")
     for kind in Changes.Kind.allCases {
@@ -111,20 +115,24 @@ extension Workspace {
     if flows.isEmpty {
       breakdown.addArrangedSubview(caption("Choose a short categorical field"))
     }
-    if (1...5).contains(flows.count){
-      let map=FlowMap()
-      map.entries=flows
-      map.selected=activeFlow
-      map.widthAnchor.constraint(equalToConstant:212).isActive=true
-      map.heightAnchor.constraint(equalToConstant:86).isActive=true
-      map.choose={ [weak self] i in let b=NSButton();b.tag=i;self?.selectFlow(b) }
-      map.toolTip="Matched rows only · click a band to filter"
+    if (1...5).contains(flows.count) {
+      let map = FlowMap()
+      map.entries = flows
+      map.selected = activeFlow
+      map.widthAnchor.constraint(equalToConstant: 212).isActive = true
+      map.heightAnchor.constraint(equalToConstant: 86).isActive = true
+      map.choose = { [weak self] i in
+        let b = NSButton()
+        b.tag = i
+        self?.selectFlow(b)
+      }
+      map.toolTip = "Matched rows only · click a band to filter"
       breakdown.addArrangedSubview(map)
     }
     for (i, pair) in flows.prefix(5).enumerated() {
       let b = NSButton(title: pair.0.title, target: self, action: #selector(selectFlow))
       b.tag = i
-      b.title=(activeFlow==pair.0 ? "×  " : "") + pair.0.title
+      b.title = (activeFlow == pair.0 ? "×  " : "") + pair.0.title
       b.alignment = .left
       b.isBordered = false
       b.contentTintColor = activeFlow == pair.0 ? violet : pair.0.from != pair.0.to ? pine : ink
@@ -138,6 +146,7 @@ extension Workspace {
       r.widthAnchor.constraint(equalToConstant: 216).isActive = true
       breakdown.addArrangedSubview(r)
     }
-    breakdown.addArrangedSubview(caption(flows.count>5 ? "Matched keys · top five" : "Matched keys · select to filter"))
+    breakdown.addArrangedSubview(
+      caption(flows.count > 5 ? "Matched keys · top five" : "Matched keys · select to filter"))
   }
 }
