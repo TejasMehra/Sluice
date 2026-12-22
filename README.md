@@ -1,8 +1,12 @@
 ![Sluice — Explore Postgres. See what changed.](assets/banner.svg)
 
-**Which records recovered after the fix?** Sluice is a native PostgreSQL client for macOS. Save a query result, run the same SQL later and follow individual records from one state to another. Built with Rust, AppKit and libpq. No account or telemetry.
+# Sluice
 
-![Sluice showing webhook delivery changes and a clickable flow diagram](assets/workspace.png)
+A native PostgreSQL client for macOS that shows exactly which rows changed between two queries. Save a result before a deploy or retry, rerun the query, and click through to the records that still need attention.
+
+**[Watch the 20-second launch film](assets/sluice-launch.mp4)** · [Run the demo](#try-the-five-minute-investigation) · [Share a workflow](https://github.com/TejasMehra/Sluice/issues/new?template=workflow.md)
+
+![A retry of 10,000 webhook deliveries, with before-and-after values and the remaining failures](assets/workspace.png)
 
 ## Try the five-minute investigation
 
