@@ -25,6 +25,8 @@ The demo opens a real, temporary PostgreSQL database with 10,000 synthetic webho
 2. **Follow a group.** Click the green band to see recovered deliveries. Select a row to inspect its old and new values. The chart counts matched keys across the full comparison, independent of grid searches.
 3. **Investigate another field.** Click the account header to group by account. Choose **All deliveries** in the sidebar to start over.
 
+Trying Sluice for the first time? Tell me which deliveries you found and where you got stuck, even if that was during setup. [Join the five-minute alpha test](https://github.com/TejasMehra/Sluice/issues/1).
+
 Quit with ⌘ Q to dispose of the local database. Double-click **Try Sluice.command** to run it again.
 
 ## Explore the grid
